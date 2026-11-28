@@ -133,29 +133,6 @@ function StatusView({ status, engine, freeText }: { status: Exclude<EngineStatus
   );
 }
 
-/** 엔진 안내 (지원 안 하는 관심 취미 · 안내 문구 · 추가 확인 질문) */
-function EngineNotes({ engine }: { engine: EngineResult | null }) {
-  if (!engine) return null;
-  const lines = [
-    ...(engine.unsupported_interests?.length ? [`${engine.unsupported_interests.join(' · ')}은(는) 아직 준비 중이에요`] : []),
-    ...(engine.notices ?? []),
-    ...(engine.follow_up_questions ?? []).map((q) => `확인해 주세요 · ${q}`),
-  ];
-  if (!lines.length) return null;
-  return (
-    <View style={styles.notes}>
-      {lines.map((l) => (
-        <View key={l} style={styles.noteRow}>
-          <IconSlot name="info" size={14} color="brandPrimary" />
-          <AppText variant="caption12Medium" color="textBody" style={styles.flex}>
-            {l}
-          </AppText>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 interface HobbyPickCardProps {
   item: PickCard;
   picked: boolean;
@@ -317,7 +294,7 @@ export default function OnboardingRecommend() {
           지금 조건에 맞는 취미를 찾지 못했어요. 예산이나 시간을 조금 넓혀 다시 추천받아 보세요.
         </AppText>
       ) : null}
-      <EngineNotes engine={engine} />
+      {/* 11/28 회의: 추천 화면 위 엔진 안내(준비 중 취미·주의 문구·'확인해 주세요' 질문)는 보여 주지 않는다 */}
       {signedIn && !rec && !loading ? (
         <AppText variant="caption12Medium" color="textMuted">
           서버 추천이 없어 기본 추천을 보여 드려요
@@ -351,7 +328,6 @@ export default function OnboardingRecommend() {
         contentStyle={styles.statusContent}
       >
         <StatusView status={status} engine={engine} freeText={state.freeText} />
-        <EngineNotes engine={engine} />
       </Screen>
     );
   }
@@ -418,8 +394,6 @@ const styles = StyleSheet.create({
   status: { gap: 12 },
   statusIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgGreenSoft },
   quote: { gap: 4, padding: 14, borderRadius: 18, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
-  notes: { gap: 6, padding: 12, borderRadius: 16, backgroundColor: COLORS.bgKhaki },
-  noteRow: { flexDirection: 'row', gap: 6 },
   stale: {
     flexDirection: 'row',
     alignItems: 'center',
