@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 
 import type { AgeRange, OnboardingOptions, Recommendation, TermsAgreement } from '../api/types';
 import type { HobbyKey } from '../components/Graphics';
-import type { ChatMessage } from '../data/chat';
 import { PROFILE, ProfileData } from '../data/my';
 import { HOBBY_CHECKS, INITIAL_PICKED, OPTIONAL, STEP1, STEP2, STEP3 } from '../data/onboarding';
 
@@ -37,8 +36,6 @@ export interface AppState {
   profile: ProfileData;
   /** M-04 위치 동의 여부 (동의 시각·버전은 서버에 기록) */
   locationConsent: boolean;
-  /** C-02 체험 모드의 마지막 하비 코치 대화 — 챗봇을 다시 열면 이어서 보여 준다 (로그인 상태는 서버 대화 기록 사용) */
-  chatMessages: ChatMessage[] | null;
   /** ── 서버 연동 값 (로그인 상태에서만 채워짐) ── */
   server: ServerOnboarding;
 }
@@ -91,7 +88,6 @@ const INITIAL: AppState = {
   alarms: [],
   profile: PROFILE,
   locationConsent: false,
-  chatMessages: null,
   server: { options: null, preferencesVersion: null, recommendation: null, pickedHobbyIds: [], coachConversationId: null, agreements: null, ageRange: null, nickname: null },
 };
 
@@ -163,4 +159,13 @@ export const formatMinutes = (m: number) => {
 };
 
 /** '서울 마포구' → '서울 마포' (M-01 프로필 카드 표기) */
-export const shortRegion = (r: string) => r.replace(/(구|군)$/, '');
+/**
+ * 화면용 짧은 지역 이름 — 시·도만 줄이고 구·군은 그대로 (11/28 회의: ‘서울특별시 양천’처럼 구가 잘리던 문제)
+ * 예) 서울특별시 양천구 → 서울 양천구 · 경기도 성남시 분당구 → 경기 성남시 분당구
+ */
+export const shortRegion = (r: string) => {
+  const [first, ...rest] = r.trim().split(/\s+/);
+  if (!first) return r;
+  const sido = rest.length ? first.replace(/(특별자치시|특별자치도|특별시|광역시|도)$/, '') || first : first;
+  return [sido, ...rest].join(' ');
+};

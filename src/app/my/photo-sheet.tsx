@@ -3,18 +3,21 @@
  * - 앨범에서 선택 → 시스템 사진 선택기(M-10 대체, iOS 14+ PHPicker는 권한 알림 없음)
  * - 사진 찍기 → 카메라 권한(M-11 시스템 알림) → 시스템 카메라(M-12 대체)
  * - 기본 이미지로 되돌리기 → M-13 확인창 (SWAP)
+ * - (11/28) 안드로이드 시스템 자르기 화면은 확인 버튼이 상태바에 가려 누를 수 없음 → 시스템 자르기를 끄고
+ *   앱 안에서 둥글게 잘린 미리보기 + ‘확인’/‘다시 고르기’로 확정한다
  * 로그인 상태: 고른 사진 → API-08 업로드 URL → 직접 PUT → API-06 profileImageKey (lib/profileImage.ts)
  */
 import * as ImagePicker from 'expo-image-picker';
 import React from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Image, Linking, StyleSheet, View } from 'react-native';
 
+import { ApiError, errorMessage } from '../../api/client';
 import { AppText, Button, Divider, IconSlot, OverlaySheet, Touchable, useToast } from '../../components';
 import { useAppState } from '../../lib/appState';
 import { uploadProfileImage } from '../../lib/profileImage';
 import { useSession } from '../../lib/session';
 import { back, swap } from '../../lib/nav';
-import { ColorToken } from '../../theme';
+import { COLORS, ColorToken } from '../../theme';
 
 interface PhotoOption {
   key: 'album' | 'camera' | 'reset';
@@ -31,8 +34,7 @@ const OPTIONS: PhotoOption[] = [
 
 const PICK_OPTIONS: ImagePicker.ImagePickerOptions = {
   mediaTypes: ['images'],
-  allowsEditing: true,
-  aspect: [1, 1],
+  allowsEditing: false,
   quality: 0.8,
 };
 
@@ -55,17 +57,24 @@ export default function PhotoSheet() {
   const toast = useToast();
   const { signedIn } = useSession();
   const [busy, setBusy] = React.useState(false);
-
-  const apply = async (res: ImagePicker.ImagePickerResult) => {
+  /** 고른 사진 — ‘확인’을 눌러야 프로필이 바뀐다 */
+  const [preview, setPreview] = React.useState<ImagePicker.ImagePickerAsset | null>(null);
+  const pick = (res: ImagePicker.ImagePickerResult) => {
     if (res.canceled || !res.assets[0]) return;
-    const asset = res.assets[0];
+    setPreview(res.assets[0]);
+  };
+  const apply = async () => {
+    const asset = preview;
+    if (!asset) return;
     if (signedIn) {
       setBusy(true);
       try {
         const url = await uploadProfileImage(asset);
         update({ profilePhotoUri: url ?? asset.uri });
       } catch (e) {
-        toast({ title: '사진을 바꾸지 못했어요', sub: e instanceof Error ? e.message : undefined, icon: 'info' });
+        // 어느 단계에서 실패했는지 알 수 있게 오류 코드를 같이 보여 준다 (예: COMMON500 · UPLOAD_PUT_FAILED)
+        const code = e instanceof ApiError ? ` (${e.code ?? e.status})` : '';
+        toast({ title: '사진을 바꾸지 못했어요', sub: `${e instanceof ApiError ? errorMessage(e) : e instanceof Error ? e.message : '알 수 없는 오류'}${code}`, icon: 'info' });
         return;
       } finally {
         setBusy(false);
@@ -77,7 +86,7 @@ export default function PhotoSheet() {
     toast({ title: '프로필 사진을 바꿨어요', icon: 'check' });
   };
 
-  const onAlbum = async () => apply(await ImagePicker.launchImageLibraryAsync(PICK_OPTIONS));
+  const onAlbum = async () => pick(await ImagePicker.launchImageLibraryAsync(PICK_OPTIONS));
 
   const onCamera = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -86,7 +95,7 @@ export default function PhotoSheet() {
       if (!perm.canAskAgain) Linking.openSettings();
       return;
     }
-    apply(await ImagePicker.launchCameraAsync(PICK_OPTIONS));
+    pick(await ImagePicker.launchCameraAsync(PICK_OPTIONS));
   };
 
   const handlers: Record<PhotoOption['key'], () => void> = {
@@ -94,6 +103,26 @@ export default function PhotoSheet() {
     camera: onCamera,
     reset: () => swap('/my/reset-photo'),
   };
+
+  if (preview) {
+    return (
+      <OverlaySheet>
+        <View style={styles.head}>
+          <AppText variant="headline18Bold" color="textPrimary">
+            이 사진으로 바꿀까요?
+          </AppText>
+          <AppText variant="caption12Medium" color="textMuted">
+            프로필에는 가운데를 둥글게 잘라서 보여 줘요
+          </AppText>
+        </View>
+        <View style={styles.previewWrap}>
+          <Image source={{ uri: preview.uri }} style={styles.preview} resizeMode="cover" accessibilityLabel="고른 프로필 사진 미리보기" />
+        </View>
+        <Button label={busy ? '바꾸는 중…' : '확인'} disabled={busy} onPress={apply} />
+        <Button label="다시 고르기" variant="ghost" disabled={busy} onPress={() => setPreview(null)} />
+      </OverlaySheet>
+    );
+  }
 
   return (
     <OverlaySheet>
@@ -119,4 +148,6 @@ const styles = StyleSheet.create({
   head: { gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 16, paddingHorizontal: 4 },
   disabled: { opacity: 0.4 },
+  previewWrap: { alignItems: 'center', paddingVertical: 8 },
+  preview: { width: 200, height: 200, borderRadius: 100, backgroundColor: COLORS.bgSunken },
 });

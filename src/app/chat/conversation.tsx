@@ -11,11 +11,7 @@
  *   - 멀티턴: 첫 질문은 conversationId 없이 → 응답의 conversationId를 다음 질문에 그대로 담아 보낸다
  *     (앱을 다시 열면 마지막 대화 ID를 서버 목록에서 찾아 이어 간다)
  *   - 코치는 지금 요리만 지원 → 빠른 질문은 요리 시나리오(COOKING_SCENARIO) 순서
- * 체험 모드: 지금처럼 가짜 답변(lib/coach.ts), 마지막 대화는 앱 상태(chatMessages)에 남겨 다시 열면 이어서 보여 준다
- * 11/16 회의
- *   · 지난 대화를 이어 보여 줄 때 맨 위에 ‘지난 대화를 이어서 보여 드려요’ 구분 줄
- *   · 음성 입력: 입력칸이 비어 있으면 보내기 자리에 마이크 → 누르면 듣는 중(최대 60초) → 정지
- *     TODO(STT): 녹음 파일을 STT로 보내 받은 글자를 입력칸에 넣는다 (11/20 회의: API 연결 검토 중, QA 후 확정)
+ * 체험 모드: 지금처럼 가짜 답변(lib/coach.ts)
  */
 import { useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,14 +26,14 @@ import type { CoachMessage, CoachSuggestedActivity } from '../../api/types';
 import { ChatMessage, CONVERSATION_QUICK, DEFAULT_CONTEXT, INITIAL_MESSAGES } from '../../data/chat';
 import { useAppState } from '../../lib/appState';
 import { askCoach } from '../../lib/coach';
+import { useForest } from '../../lib/forest';
 import { go } from '../../lib/nav';
 import { useSession } from '../../lib/session';
+import { useVoiceInput, VOICE_MAX_SEC } from '../../lib/voice';
 import { COLORS, TYPO } from '../../theme';
 
-const MAX_LEN = 500;
-/** 음성 입력 한 번에 받을 수 있는 최대 길이(초) */
-const VOICE_MAX_SEC = 60;
-const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+/** API-34 message 1~2,000자 — 음성으로 받은 글자도 자르지 않는다 */
+const MAX_LEN = 2000;
 
 /** 코치가 제안한 활동 → 말풍선 아래 ‘관련 활동’ (코치는 요리만 지원) */
 const linkedOf = (s?: CoachSuggestedActivity[]): ChatMessage['linked'] =>
@@ -66,28 +62,38 @@ function MessageRow({ item }: { item: ChatMessage }) {
 export default function ConversationScreen() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const { q, focus } = useLocalSearchParams<{ q?: string; focus?: string }>();
+  const { q, focus, cid, new: fresh } = useLocalSearchParams<{ q?: string; focus?: string; cid?: string; new?: string }>();
   const ctx = DEFAULT_CONTEXT;
   const { signedIn } = useSession();
-  const { state, update, updateServer } = useAppState();
-  // 체험 모드: 지난 대화가 있으면 그대로 이어서 보여 준다 (처음 한 번만 읽음)
-  const [restored] = useState(() => (signedIn ? null : state.chatMessages));
+  const { trees: forestTrees } = useForest();
+  const { state, updateServer } = useAppState();
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     signedIn
       ? []
-      : (restored ??
-        // 빠른 질문으로 들어오면 답을 기다리는 데모 질문은 빼고 시작
-        (q && PENDING ? INITIAL_MESSAGES.slice(0, -1) : INITIAL_MESSAGES)),
+      : // 빠른 질문으로 들어오면 답을 기다리는 데모 질문은 빼고 시작
+        q && PENDING
+        ? INITIAL_MESSAGES.slice(0, -1)
+        : INITIAL_MESSAGES,
   );
-  /** 지난 대화를 불러와 이어 보여 주는 중인지 (구분 줄 표시) */
-  const [historyShown, setHistoryShown] = useState(!!restored);
-  const [listenSec, setListenSec] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
+  // 음성 입력(STT): 받은 글자는 입력창에 넣고 사용자가 확인한 뒤 보낸다 (2,000자 넘으면 자르지 않고 안내)
+  const voice = useVoiceInput(
+    useCallback(
+      (text: string) => {
+        setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
+        if (text.length > MAX_LEN) toast({ title: '말한 내용이 길어요', sub: `${MAX_LEN}자 안으로 줄인 뒤 보내 주세요`, icon: 'info' });
+      },
+      [toast],
+    ),
+    useCallback((msg: string) => toast({ title: '음성으로 입력하지 못했어요', sub: msg, icon: 'info' }), [toast]),
+  );
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const [typing, setTyping] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(signedIn);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const conversationRef = useRef<number | null>(state.server.coachConversationId);
+  // ?cid= 지난 대화 열기 · ?new=1 새 대화 · 없으면 마지막 대화
+  const conversationRef = useRef<number | null>(Number(cid) > 0 ? Number(cid) : fresh === '1' ? null : state.server.coachConversationId);
 
   /** 서버(API-34)로 질문 — 실패 후 같은 질문을 다시 보내면 같은 멱등 키를 쓴다 */
   const retryKey = useRef<{ text: string; key: string } | null>(null);
@@ -101,13 +107,16 @@ export default function ConversationScreen() {
         const conversationId = conversationRef.current;
         let res;
         try {
-          res = await sendCoachMessage({ conversationId, message: text }, key);
+          // 새 대화일 때만 기준 나무(요리)를 함께 보낸다 — 코치는 지금 요리만 지원 (COACH400_2)
+          const cookTree = conversationId ? undefined : forestTrees.find((t) => t.server && t.hobby === '요리')?.server?.userHobbyId;
+          res = await sendCoachMessage({ conversationId, message: text, ...(cookTree ? { userHobbyId: cookTree } : {}) }, key);
         } catch (e) {
           if (!(e instanceof ApiError) || e.status !== 409) throw e;
           if (__DEV__) console.log(`[코치] 409 (${e.code}) ${e.message}`);
-          // 처리 중(COMMON409_2) → 잠깐 뒤 같은 키 / 그 밖의 409 → 새 키로 한 번 더
+          // 이전 질문 처리 중(COACH409_1·COMMON409_2) → 잠깐 뒤 같은 키 / 그 밖의 409 → 새 키로 한 번 더
           await new Promise((r) => setTimeout(r, 1200));
-          res = await sendCoachMessage({ conversationId, message: text }, e.code === 'COMMON409_2' ? key : newIdempotencyKey());
+          const same = e.code === 'COACH409_1' || e.code === 'COMMON409_2';
+          res = await sendCoachMessage({ conversationId, message: text }, same ? key : newIdempotencyKey());
         }
         retryKey.current = null;
         if (__DEV__) console.log(`[코치] conversationId ${conversationId ?? '없음(새 대화)'} → ${res.conversationId}`);
@@ -124,12 +133,29 @@ export default function ConversationScreen() {
           },
         ]);
       } catch (e) {
-        toast({ title: '답변을 받지 못했어요', sub: `${errorMessage(e)}${e instanceof ApiError ? ` (${e.code})` : ''}` });
+        const code = e instanceof ApiError ? e.code : '';
+        const sub =
+          code === 'COACH400_2'
+            ? '지금 하비 코치는 요리 취미만 도와드려요.'
+            : code === 'COACH503_1'
+              ? '코치 서비스가 잠시 쉬고 있어요. 조금 뒤에 다시 물어봐 주세요.'
+              : code === 'COACH504_1' || code === 'COACH502_1'
+                ? '답변이 늦어지고 있어요. 같은 질문을 다시 보내면 이어서 받아 와요.'
+                : code === 'COACH404_1'
+                  ? '이전 대화를 찾을 수 없어요. 새 대화로 물어봐 주세요.'
+                  : errorMessage(e);
+        if (code === 'COACH404_1') {
+          conversationRef.current = null;
+          updateServer({ coachConversationId: null });
+        }
+        // 504·502는 같은 키로 다시 보낼 수 있게 키를 남겨 둔다
+        if (code !== 'COACH504_1' && code !== 'COACH502_1') retryKey.current = null;
+        toast({ title: '답변을 받지 못했어요', sub: `${sub}${code ? ` (${code})` : ''}` });
       } finally {
         setTyping(false);
       }
     },
-    [toast, updateServer],
+    [toast, updateServer, forestTrees],
   );
 
   const request = useCallback(
@@ -168,21 +194,20 @@ export default function ConversationScreen() {
   useEffect(() => {
     if (!signedIn) {
       if (q) send(q);
-      else if (!restored && PENDING) request(INITIAL_MESSAGES[INITIAL_MESSAGES.length - 1].text);
+      else if (PENDING) request(INITIAL_MESSAGES[INITIAL_MESSAGES.length - 1].text);
       return () => abortRef.current?.abort();
     }
     let alive = true;
     (async () => {
       try {
         let id = conversationRef.current;
-        if (!id) id = (await listCoachConversations(null, 1)).items?.[0]?.conversationId ?? null;
+        if (!id && fresh !== '1') id = (await listCoachConversations(null, 1)).items?.[0]?.conversationId ?? null;
         if (id && alive) {
           const page = await getCoachMessages(id);
           if (!alive) return;
           conversationRef.current = id;
           updateServer({ coachConversationId: id });
           setMessages((page.items ?? []).map(toBubble));
-          setHistoryShown((page.items ?? []).length > 0);
         }
       } catch {
         // 지난 대화를 못 불러와도 새 대화는 할 수 있다
@@ -204,42 +229,7 @@ export default function ConversationScreen() {
     conversationRef.current = null;
     updateServer({ coachConversationId: null });
     setMessages([]);
-    setHistoryShown(false);
   };
-
-  // 체험 모드: 대화가 바뀔 때마다 저장 → 챗봇을 닫았다 다시 열어도 이어서 보인다
-  useEffect(() => {
-    if (!signedIn) update({ chatMessages: messages });
-  }, [messages, signedIn, update]);
-
-  // 음성 입력: 1초마다 시간을 올린다
-  const listening = listenSec !== null;
-  useEffect(() => {
-    if (!listening) return;
-    const t = setInterval(() => setListenSec((s) => (s === null ? s : s + 1)), 1000);
-    return () => clearInterval(t);
-  }, [listening]);
-
-  const stopListening = useCallback(
-    (sec: number) => {
-      setListenSec(null);
-      if (sec < 1) {
-        toast({ title: '너무 짧아요', sub: '버튼을 누르고 1초 이상 말해 주세요', icon: 'info' });
-        return;
-      }
-      // TODO(STT): 녹음 파일 → STT → 받은 글자를 setDraft로 입력칸에 넣기
-      toast({ title: '음성 인식은 준비 중이에요', sub: '연결되면 말한 내용이 입력칸에 들어가요', icon: 'info' });
-    },
-    [toast],
-  );
-
-  // 최대 길이에 닿으면 자동으로 멈춘다
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (listenSec !== null && listenSec >= VOICE_MAX_SEC) stopListening(listenSec);
-  }, [listenSec, stopListening]);
-
-  const canSend = !!draft.trim() && !typing;
 
   return (
     <KeyboardSafe style={[styles.root, { paddingTop: insets.top }]}>
@@ -260,9 +250,15 @@ export default function ConversationScreen() {
             </AppText>
           </View>
         )}
-        <AppText variant="caption12Medium" color="textMuted" style={styles.flex}>
-          답변은 참고용이에요
-        </AppText>
+        <View style={styles.flex} />
+        {signedIn ? (
+          <Touchable small accessibilityLabel="지난 대화 보기" disabled={typing} onPress={() => go('/chat/history')} style={styles.newChat}>
+            <IconSlot name="history" size={12} color="brandDeep" />
+            <AppText variant="caption12Bold" color="brandDeep">
+              지난 대화
+            </AppText>
+          </Touchable>
+        ) : null}
         {signedIn && messages.length > 0 ? (
           <Touchable small accessibilityLabel="새 대화 시작" disabled={typing} onPress={newConversation} style={styles.newChat}>
             <IconSlot name="plus" size={12} color="brandDeep" />
@@ -272,6 +268,9 @@ export default function ConversationScreen() {
           </Touchable>
         ) : null}
       </View>
+      <AppText variant="micro11Bold" color="textMuted" style={styles.disclaimer}>
+        답변은 참고용이에요
+      </AppText>
       <FlatList
         ref={listRef}
         data={messages}
@@ -281,17 +280,6 @@ export default function ConversationScreen() {
         contentContainerStyle={styles.messages}
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-        ListHeaderComponent={
-          historyShown && messages.length > 0 ? (
-            <View style={styles.restored}>
-              <View style={styles.restoredLine} />
-              <AppText variant="micro11Bold" color="textMuted">
-                지난 대화를 이어서 보여 드려요
-              </AppText>
-              <View style={styles.restoredLine} />
-            </View>
-          ) : undefined
-        }
         ListEmptyComponent={
           signedIn ? (
             <View style={styles.empty}>
@@ -329,56 +317,48 @@ export default function ConversationScreen() {
           >
             <IconSlot name="plus" size={18} color="textBody" />
           </Touchable>
-          {listenSec !== null ? (
-            <View style={styles.listening} accessibilityLiveRegion="polite">
-              <View style={styles.recDot} />
-              <AppText variant="callout14Regular" color="textPrimary" style={styles.flex}>
-                듣고 있어요…
-              </AppText>
-              <AppText variant="caption12Bold" color="textMuted">
-                {`${mmss(listenSec)} / ${mmss(VOICE_MAX_SEC)}`}
-              </AppText>
-            </View>
-          ) : (
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              autoFocus={focus === '1'}
-              maxLength={MAX_LEN}
-              multiline
-              placeholder="메시지 입력 또는 마이크로 말하기"
-              placeholderTextColor={COLORS.textMuted}
-              accessibilityLabel="메시지 입력"
-              style={[TYPO.callout14Regular, styles.input]}
-            />
-          )}
-          {listenSec !== null ? (
-            <Touchable small accessibilityLabel="음성 입력 멈추기" onPress={() => stopListening(listenSec)} style={[styles.send, styles.stop]}>
-              <IconSlot name="stop" size={18} color="textOnDark" />
-            </Touchable>
-          ) : draft.trim() ? (
-            <Touchable
-              small
-              accessibilityLabel="보내기"
-              accessibilityState={{ disabled: !canSend }}
-              disabled={!canSend}
-              onPress={() => send(draft)}
-              style={[styles.send, !canSend && styles.sendOff]}
-            >
-              <IconSlot name="send" size={18} color="textOnDark" />
-            </Touchable>
-          ) : (
-            <Touchable
-              small
-              accessibilityLabel="음성으로 말하기"
-              accessibilityState={{ disabled: typing }}
-              disabled={typing}
-              onPress={() => setListenSec(0)}
-              style={[styles.send, typing && styles.sendOff]}
-            >
-              <IconSlot name="mic" size={18} color="textOnDark" />
-            </Touchable>
-          )}
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            autoFocus={focus === '1'}
+            maxLength={MAX_LEN}
+            multiline
+            editable={voice.state === 'idle'}
+            placeholder={
+              voice.state === 'recording'
+                ? `듣는 중… ${mmss(voice.sec)} / ${mmss(VOICE_MAX_SEC)} · 다시 누르면 끝나요`
+                : voice.state === 'sending'
+                  ? '글자로 바꾸는 중…'
+                  : '메시지 입력'
+            }
+            placeholderTextColor={COLORS.textMuted}
+            accessibilityLabel="메시지 입력"
+            style={[TYPO.callout14Regular, styles.input]}
+          />
+          <Touchable
+            small
+            accessibilityLabel={voice.state === 'recording' ? '녹음 끝내기' : '음성으로 말하기'}
+            accessibilityState={{ disabled: voice.state === 'sending' || typing }}
+            disabled={voice.state === 'sending' || typing}
+            onPress={() => (signedIn ? voice.toggle() : toast({ title: '로그인하면 음성으로 물어볼 수 있어요', icon: 'mic' }))}
+            style={styles.voice}
+          >
+            {voice.state === 'sending' ? (
+              <ActivityIndicator size="small" color={COLORS.brandDeep} />
+            ) : (
+              <IconSlot name={voice.state === 'recording' ? 'pause' : 'mic'} size={18} color="brandDeep" />
+            )}
+          </Touchable>
+          <Touchable
+            small
+            accessibilityLabel="보내기"
+            accessibilityState={{ disabled: !draft.trim() || typing }}
+            disabled={!draft.trim() || typing}
+            onPress={() => send(draft)}
+            style={[styles.send, (!draft.trim() || typing) && styles.sendOff]}
+          >
+            <IconSlot name="send" size={18} color="textOnDark" />
+          </Touchable>
         </View>
       </View>
     </KeyboardSafe>
@@ -388,6 +368,7 @@ export default function ConversationScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: { flex: 1, backgroundColor: COLORS.bgApp },
+  disclaimer: { paddingHorizontal: 24, paddingBottom: 6 },
   context: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 6 },
   ctxChip: {
     flexDirection: 'row',
@@ -435,11 +416,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     includeFontPadding: false,
   },
+  voice: { width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgGreenSoft },
   send: { width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgForest },
   sendOff: { opacity: 0.4 },
-  stop: { backgroundColor: COLORS.accentDanger },
-  listening: { flex: 1, minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
-  recDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: COLORS.accentDanger },
-  restored: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 },
-  restoredLine: { flex: 1, height: 1, backgroundColor: COLORS.borderDefault },
 });

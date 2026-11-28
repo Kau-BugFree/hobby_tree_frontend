@@ -1,6 +1,6 @@
 /**
  * M-06 · M-07 약관 전문 공통 레이아웃
- * - Meta 박스(시행일·버전 + 예시 문안 안내) → 소개문 → 요약표(선택) → 조항(Article) 목록 → 하단 ‘확인’(BACK)
+ * - (11/28 회의) 상단 시행일·버전 안내 박스는 삭제 → 소개문 → 요약표(선택) → 조항(Article) 목록 → 하단 ‘확인’(BACK)
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -46,14 +46,6 @@ function SummaryTable({ rows }: { rows: LegalRow[] }) {
 export function LegalDocView({ doc }: { doc: LegalDoc }) {
   return (
     <Screen header={<TopBar title={doc.title} />} footer={<Button label="확인" onPress={back} />} contentStyle={styles.content}>
-      <View style={styles.meta}>
-        <AppText variant="caption12Bold" color="brandDeep">
-          {doc.effective}
-        </AppText>
-        <AppText variant="caption12Medium" color="textMuted">
-          {doc.note}
-        </AppText>
-      </View>
       {doc.intro ? (
         <AppText variant="callout14Regular" color="textBody">
           {doc.intro}
@@ -70,7 +62,6 @@ export function LegalDocView({ doc }: { doc: LegalDoc }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { gap: 20 },
-  meta: { gap: 4, padding: 14, borderRadius: 16, backgroundColor: COLORS.bgSunken },
   article: { gap: 6 },
   table: { borderRadius: 16, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
   tableRow: { flexDirection: 'row', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },

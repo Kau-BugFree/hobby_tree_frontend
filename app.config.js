@@ -70,7 +70,7 @@ module.exports = ({ config }) => {
 
   plugins.push('expo-dev-client');
 
-  // 스플래시: 초록 배경 + 베이지 로고 (npx expo install expo-splash-screen 후 적용)
+  // 스플래시: 크림 배경 + 새 로고(새싹 + HobbyTree) (npx expo install expo-splash-screen 후 적용)
   let hasSplash = false;
   try {
     require.resolve('expo-splash-screen/package.json');
@@ -81,7 +81,22 @@ module.exports = ({ config }) => {
   if (hasSplash) {
     plugins.push([
       'expo-splash-screen',
-      { image: './assets/splash-icon.png', imageWidth: 220, resizeMode: 'contain', backgroundColor: '#0D530E' },
+      { image: './assets/splash-icon.png', imageWidth: 240, resizeMode: 'contain', backgroundColor: '#FDF8E3' },
+    ]);
+  }
+
+  // 하비 코치 음성 입력(STT) — 마이크 권한 (npx expo install expo-audio 후 적용)
+  let hasAudio = false;
+  try {
+    require.resolve('expo-audio/package.json');
+    hasAudio = true;
+  } catch {
+    console.warn('[app.config] expo-audio 가 없어 마이크 설정을 건너뜁니다 (npx expo install expo-audio)');
+  }
+  if (hasAudio) {
+    plugins.push([
+      'expo-audio',
+      { microphonePermission: '하비 코치에게 말로 질문할 때 목소리를 글자로 바꾸기 위해 마이크를 사용해요.', recordAudioAndroid: true },
     ]);
   }
 

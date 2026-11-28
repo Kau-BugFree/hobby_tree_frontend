@@ -9,7 +9,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { ApiError } from '../../api/client';
-import { completeActivityRecord } from '../../api/endpoints';
+import { completeActivityRecord, getActivityRecord } from '../../api/endpoints';
 import type { CompleteRecordRequest } from '../../api/types';
 import { useToast } from '../../components';
 import { useForest } from '../../lib/forest';
@@ -51,14 +51,26 @@ export default function RecordSheet() {
         : { status: did === '했어요' ? 'COMPLETED' : 'PARTIAL', expectedVersion, feedback };
     setBusy(true);
     try {
-      const res = await completeActivityRecord(recordId, body);
+      let res;
+      try {
+        res = await completeActivityRecord(recordId, body);
+      } catch (e) {
+        // 버전 충돌(RECORD409_3) → 최신 version으로 한 번 더 (같은 종료 내용이면 서버가 최초 응답을 돌려준다)
+        if (!(e instanceof ApiError) || e.code !== 'RECORD409_3') throw e;
+        const fresh = await getActivityRecord(recordId);
+        res = await completeActivityRecord(recordId, { ...body, expectedVersion: fresh.version });
+      }
       reload();
       swap(res.growth?.stageChanged ? '/home/growth' : '/home/record-done');
     } catch (e) {
       const msg =
-        e instanceof ApiError && e.code === 'RECORD400_3'
+        e instanceof ApiError && e.code === 'RECORD409_4'
           ? '꼭 해야 하는 단계를 모두 체크해야 ‘했어요’로 기록할 수 있어요. ‘조금 했어요’로 기록해 보세요.'
-          : e instanceof ApiError
+          : e instanceof ApiError && e.code === 'RECORD409_2'
+            ? '이미 다른 내용으로 기록을 마친 활동이에요.'
+            : e instanceof ApiError && e.code === 'TREE409_4'
+              ? '쉬거나 종료한 나무라 기록할 수 없어요.'
+              : e instanceof ApiError
             ? `${e.message} (${e.code})`
             : '기록하지 못했어요';
       toast({ title: '기록하지 못했어요', sub: msg, icon: 'info' });

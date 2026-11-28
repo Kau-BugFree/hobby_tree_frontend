@@ -24,6 +24,7 @@ import {
   useToast,
 } from '../../components';
 import { Avatar, EmptySlotRow, RoadmapRow } from '../../components/my/MyParts';
+import { NoticeToggleCard } from '../../components/my/NoticeToggleCard';
 import { useForest } from '../../lib/forest';
 import { PROFILE_STATS, profileTags } from '../../data/my';
 import { shortRegion, useAppState } from '../../lib/appState';
@@ -150,9 +151,7 @@ export default function MyScreen() {
   const insets = useSafeAreaInsets();
   const { state } = useAppState();
   // 로그인: API-18 나무 목록 기준 / 체험 모드: 가짜 값
-  const { trees: ALL_TREES, live, maxTrees: MAX_TREE_SLOTS } = useForest();
-  // 백엔드 요청(11/14): MY 탭에서는 커피 나무를 보여 주지 않는다 (체험 탭과 같은 기준)
-  const TREES = ALL_TREES.filter((t) => t.hobby !== '커피');
+  const { trees: TREES, live, maxTrees: MAX_TREE_SLOTS } = useForest();
   const stats: StatItem[] = live
     ? [
         { value: `${TREES.length}그루`, label: '키우는 나무', tone: 'forest' },
@@ -188,6 +187,17 @@ export default function MyScreen() {
             <StatTile key={s.label} item={s} />
           ))}
         </View>
+        <SectionTitle title="알림 설정" right="기본 꺼짐" />
+        <NoticeToggleCard />
+        {live ? (
+          <Touchable accessibilityLabel="저장한 활동 보기" onPress={() => go('/my/saved')} style={styles.savedRow}>
+            <IconSlot name="bookmark" size={18} color="brandDeep" />
+            <AppText variant="callout14Bold" color="textPrimary" style={styles.flex}>
+              저장한 활동
+            </AppText>
+            <IconSlot name="chev" size={16} color="textMuted" />
+          </Touchable>
+        ) : null}
         <SectionTitle title="취미 로드맵" right={`${TREES.length}/${MAX_TREE_SLOTS}그루`} />
         {TREES.map((t) => (
           <RoadmapRow
@@ -205,6 +215,8 @@ export default function MyScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 22, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
   root: { flex: 1, backgroundColor: COLORS.bgApp },
   content: { gap: 12, paddingHorizontal: 24, paddingTop: 4 },
   flexGap4: { flex: 1, gap: 4 },

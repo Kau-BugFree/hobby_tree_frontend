@@ -890,3 +890,95 @@ export interface SponsoredContentList {
   activityId?: number;
   items?: SponsoredContent[];
 }
+
+/* ───────── 네이버 지역 업체 (49개 목록 밖 신규 API) ───────── */
+export type LocalHobbyCode = 'COOKING' | 'INSTRUMENT' | 'READING';
+/** GET /local-businesses — 네이버 지역 검색 결과 (최대 5개, 저장하지 않음) */
+export interface LocalBusiness {
+  name: string;
+  category?: string;
+  address?: string;
+  roadAddress?: string;
+  telephone?: string;
+  mapX: string;
+  mapY: string;
+}
+export interface LocalBusinessList {
+  region: string;
+  hobby: LocalHobbyCode;
+  items: LocalBusiness[];
+}
+/** POST /local-businesses/select — 고른 업체를 예약 가능한 experience·session으로 준비 */
+export interface LocalBusinessSelectRequest {
+  hobby: LocalHobbyCode;
+  name: string;
+  category?: string;
+  address?: string;
+  mapX: string;
+  mapY: string;
+}
+export interface LocalBusinessSelectResponse {
+  experienceId: number;
+  sessionId: number;
+  isNew: boolean;
+}
+
+/* ───────── API-50 활동 기록 삭제 · API-51 준비물 상품 추천 (명세 v2) ───────── */
+/** API-50 DELETE /activity-records/{recordId} — 종료된 기록만 (진행 중은 RECORD409_6) */
+export interface DeleteRecordResponse {
+  recordId: number;
+  userHobbyId: number;
+  activityId: number;
+  deleted: boolean;
+  deletedAt: string;
+  growth?: {
+    growthRevoked: boolean;
+    distinctCompletedActivityCount: number;
+    previousStageNumber: number;
+    currentStageNumber: number;
+    stageChanged: boolean;
+    isMaxStage: boolean;
+  };
+}
+/** API-51 POST /activities/{activityId}/item-recommendations */
+export interface ItemRecRequest {
+  /** API-25 contentVersion — 다르면 ITEMREC409_1 */
+  activityContentVersion: number;
+  materialSelections?: {
+    materialId: number;
+    /** 표시용 비교값 (가격 필터 아님) */
+    budgetKrw?: number | null;
+    offset?: number;
+    catalogRevision?: string | null;
+  }[];
+  /** 1~5, 기본 3 */
+  maxProductsPerMaterial?: number;
+}
+export interface ItemRecProduct {
+  offerRef: string;
+  provider?: string;
+  title: string;
+  displayPrice?: string | null;
+  priceKrw?: number | null;
+  imageUrl?: string | null;
+  /** 검증된 제휴 링크 — 파라미터를 바꾸지 않는다 */
+  purchaseUrl: string;
+  merchantName?: string | null;
+  budgetComparison?: { status: string; budgetKrw?: number | null; differenceKrw?: number | null; message?: string | null } | null;
+}
+export interface ItemRecMaterialResult {
+  material: { materialId: number; name: string; quantity?: string | null; isRequired?: boolean };
+  /** AVAILABLE · FALLBACK_AVAILABLE · NOT_COLLECTED · NO_MATCH … */
+  status: string;
+  products: ItemRecProduct[];
+  displayMessage?: string | null;
+}
+export interface ItemRecResponse {
+  activityId: number;
+  activityContentVersion: number;
+  /** AVAILABLE · FALLBACK_AVAILABLE · PARTIAL · NO_MATERIALS */
+  status: string;
+  materialResults: ItemRecMaterialResult[];
+  affiliateDisclosure?: string;
+  notices?: string[];
+}

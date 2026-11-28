@@ -26,6 +26,7 @@ import type { HobbyKey } from '../../components/Graphics';
 import { CLASSES, ClassItem, TOGETHER_FILTERS } from '../../data/together';
 import { useSession } from '../../lib/session';
 import { ServerTogether } from '../../components/server/ServerTogether';
+import { MyBookings } from '../../components/together/MyBookings';
 import { withComma } from '../../lib/appState';
 import { useCompact } from '../../lib/layout';
 import { go } from '../../lib/nav';
@@ -160,6 +161,7 @@ function TogetherScreen() {
         {nearby.map((c) => (
           <NearbyRow key={c.id} item={c} />
         ))}
+        <MyBookings />
       </ScrollView>
       <ChatbotFab />
     </View>

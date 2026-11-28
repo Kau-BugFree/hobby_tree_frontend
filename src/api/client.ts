@@ -39,6 +39,8 @@ export interface RequestOptions {
   auth?: boolean;
   /** 추가 헤더 (예: Idempotency-Key) */
   headers?: Record<string, string>;
+  /** 이 요청만의 제한시간 (코치 180초 · 음성 전사 75초 — 명세 v2 2026-11-27) */
+  timeoutMs?: number;
 }
 
 /* ───── 인증 만료 알림 (세션 → 로그인 화면) ───── */
@@ -63,17 +65,19 @@ function buildUrl(path: string, query?: Query) {
 
 async function send<T>(method: string, path: string, opts: RequestOptions, token: string | null): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers };
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  // FormData(음성 파일)는 Content-Type(boundary)을 런타임에 맡긴다 — 수동 지정 금지
+  const isForm = typeof FormData !== 'undefined' && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? API_TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(buildUrl(path, opts.query), {
       method,
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
       signal: controller.signal,
     });
   } catch (e) {

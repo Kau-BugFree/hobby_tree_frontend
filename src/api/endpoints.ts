@@ -123,7 +123,13 @@ export const getHobby = (hobbyId: number) => api.get<HobbyDetail>(`/hobbies/${ho
 /* ── 하비 코치 ── */
 /** API-34 질문 보내고 답변 받기 (conversationId 없으면 새 대화) */
 export const sendCoachMessage = (body: CoachChatRequest, idempotencyKey = newIdempotencyKey()) =>
-  api.post<CoachChatResponse>('/coach/chat', { body, headers: { 'Idempotency-Key': idempotencyKey } });
+  api.post<CoachChatResponse>('/coach/chat', { body, headers: { 'Idempotency-Key': idempotencyKey }, timeoutMs: 180000 });
+/**
+ * 음성 → 글자 (STT, 명세 v2 2026-11-27) — POST /coach/transcribe · multipart file 1개 · 60초·7MiB 이하
+ * RN fetch의 FormData 파일 전송은 안드로이드에서 서버에 닿기 전에 실패하는 경우가 있어
+ * 기기 파일 업로드(expo-file-system uploadAsync, MULTIPART)로 보낸다. 자동 재시도·멱등 키 없음 (401만 재발급 후 1회)
+ */
+export { transcribeVoiceFile } from './upload';
 /** API-34 부속: 내 대화 목록 (최근 대화가 먼저) */
 export const listCoachConversations = (cursor?: string | null, size = 20) =>
   api.get<CoachConversationList>('/coach/conversations', { query: { cursor, size } });
@@ -166,27 +172,33 @@ export const listStageActivities = (stageId: number, cursor?: string | null, siz
   api.get<StageActivityList>(`/hobby-stages/${stageId}/activities`, { query: page(cursor, size) });
 /** API-25 활동 상세 (준비물·단계) */
 export const getActivity = (activityId: number) => api.get<ActivityDetail>(`/activities/${activityId}`);
-/** API-26 활동 시작 (같은 활동 진행 중이면 기존 기록 · reused=true) — ⚠ 서버 미배포 */
+/** API-26 활동 시작 (같은 활동 진행 중이면 기존 기록 · reused=true) */
 export const startActivity = (userHobbyId: number, activityId: number) =>
   api.post<ActivityRecordStart>(`/user-hobbies/${userHobbyId}/activity-records`, { body: { activityId } });
-/** API-27 활동 진행 상황 — ⚠ 서버 미배포 */
+/** API-27 활동 진행 상황 */
 export const getActivityRecord = (recordId: number) => api.get<ActivityRecordDetail>(`/activity-records/${recordId}`);
-/** API-28 단계 진행 저장 (완료 목록 전체 교체, expectedVersion) — ⚠ 서버 미배포 */
+/** API-28 단계 진행 저장 (완료 목록 전체 교체, expectedVersion) */
 export const saveActivityProgress = (recordId: number, body: SaveProgressRequest) =>
   api.patch<SaveProgressResponse>(`/activity-records/${recordId}/progress`, { body });
-/** API-29 활동 완료 및 피드백 — ⚠ 서버 미배포 */
+/** API-29 활동 완료 및 피드백 */
 export const completeActivityRecord = (recordId: number, body: CompleteRecordRequest) =>
   api.patch<CompleteRecordResponse>(`/activity-records/${recordId}/complete`, { body });
-/** API-30 나무별 활동 기록 — ⚠ 서버 미배포 */
+/** API-30 나무별 활동 기록 */
 export const listActivityRecords = (userHobbyId: number, status?: RecordStatus, cursor?: string | null, size = 20) =>
   api.get<ActivityRecordList>(`/user-hobbies/${userHobbyId}/activity-records`, { query: { status, ...page(cursor, size) } });
 /** API-31 활동 저장 (이미 저장했어도 성공) */
 export const saveActivity = (activityId: number) => api.put<SaveActivityResponse>(`/activities/${activityId}/save`);
 /** API-32 활동 저장 취소 */
 export const unsaveActivity = (activityId: number) => api.delete<SaveActivityResponse>(`/activities/${activityId}/save`);
-/** API-33 저장한 활동 목록 — ⚠ 서버 미배포 */
+/** API-33 저장한 활동 목록 */
 export const listSavedActivities = (hobbyId?: number, cursor?: string | null, size = 20) =>
   api.get<SavedActivityList>('/users/me/saved-activities', { query: { hobbyId, ...page(cursor, size) } });
+
+/** API-50 활동 기록 삭제 (종료된 기록만 · 마지막 완료 기록이면 성장 기여가 취소될 수 있음) */
+export const deleteActivityRecord = (recordId: number) => api.delete<import('./types').DeleteRecordResponse>(`/activity-records/${recordId}`);
+/** API-51 준비물 상품 추천 (애드픽 제휴 · 예산은 비교용) */
+export const getItemRecommendations = (activityId: number, body: import('./types').ItemRecRequest) =>
+  api.post<import('./types').ItemRecResponse>(`/activities/${activityId}/item-recommendations`, { body });
 
 /* ── 함께 · 클래스 ── */
 /** API-35 클래스·모임 목록 */
@@ -236,3 +248,11 @@ export const reportContent = (body: ReportRequest) => api.post<ReportResponse>('
 /** API-49 활동 관련 제휴 콘텐츠 (광고·제휴 표시 필수) */
 export const getSponsoredContent = (activityId: number) =>
   api.get<SponsoredContentList>(`/activities/${activityId}/sponsored-content`);
+
+/* ── 네이버 지역 업체 (49개 목록 밖 신규 API) ── */
+/** 지역명 + 취미로 근처 업체 검색 (최대 5개) */
+export const searchLocalBusinesses = (region: string, hobby: import('./types').LocalHobbyCode) =>
+  api.get<import('./types').LocalBusinessList>('/local-businesses', { query: { region, hobby } });
+/** 고른 업체 → experienceId·sessionId 발급 (예약 기록은 API-37로) */
+export const selectLocalBusiness = (body: import('./types').LocalBusinessSelectRequest) =>
+  api.post<import('./types').LocalBusinessSelectResponse>('/local-businesses/select', { body });

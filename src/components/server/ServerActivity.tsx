@@ -7,10 +7,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 
-import { errorMessage } from '../../api/client';
-import { getActivity, getSponsoredContent, saveActivity, unsaveActivity } from '../../api/endpoints';
+import { ActivityDetailView } from '../activity/ActivityDetailView';
+
+import { ApiError, errorMessage } from '../../api/client';
+import { getActivity, getItemRecommendations, getSponsoredContent, saveActivity, unsaveActivity } from '../../api/endpoints';
 import { DIFFICULTY_LABEL, PLACE_LABEL } from '../../api/mappers';
-import type { ActivityDetail, SponsoredContent } from '../../api/types';
+import type { ActivityDetail, ItemRecResponse, SponsoredContent } from '../../api/types';
+import { useAppState } from '../../lib/appState';
 import { formatWon } from '../../lib/appState';
 import { useForest } from '../../lib/forest';
 import { go } from '../../lib/nav';
@@ -25,42 +28,26 @@ import { useToast } from '../Toast';
 import { TopBar } from '../TopBar';
 import { Touchable } from '../Touchable';
 
+/** ‘1만 원까지’ → 10000 · ‘직접 금액 입력’ → 입력값 (없으면 비교하지 않음) */
+const budgetOf = (answer: unknown, custom: number) => {
+  if (answer === '직접 금액 입력') return custom > 0 ? custom : null;
+  const m = String(answer ?? '').match(/(\d+)만/);
+  return m ? Number(m[1]) * 10000 : answer === '0원' ? 0 : null;
+};
+
 /** 서버가 준 외부 링크만 연다 (http/https) */
 const openExternal = (url?: string) => {
   if (url && /^https?:\/\//.test(url)) Linking.openURL(url).catch(() => undefined);
 };
-
-function SponsoredRow({ item }: { item: SponsoredContent }) {
-  return (
-    <Touchable accessibilityLabel={`${item.disclosureLabel ?? '광고'} ${item.title}`} onPress={() => openExternal(item.externalUrl)} style={styles.ad}>
-      <View style={styles.flex}>
-        <View style={styles.rowGap6}>
-          <Tag label={item.disclosureLabel ?? '광고·제휴'} tone="khaki" />
-          {item.sponsorName ? (
-            <AppText variant="micro11Bold" color="textMuted">
-              {item.sponsorName}
-            </AppText>
-          ) : null}
-        </View>
-        <AppText variant="callout14Bold" color="textPrimary">
-          {item.title}
-        </AppText>
-        {item.description ? (
-          <AppText variant="caption12Medium" color="textBody">
-            {item.description}
-          </AppText>
-        ) : null}
-      </View>
-      <IconSlot name="external" size={16} color="textMuted" />
-    </Touchable>
-  );
-}
 
 export function ServerActivity({ activityId, userHobbyId }: { activityId: number; userHobbyId?: number }) {
   const toast = useToast();
   const { trees } = useForest();
   const [a, setA] = useState<ActivityDetail | null>(null);
   const [ads, setAds] = useState<SponsoredContent[]>([]);
+  /** API-51 준비물 상품 추천 (AI 연동이 꺼져 있으면 ITEMREC503_1 → 조용히 숨김) */
+  const [items, setItems] = useState<ItemRecResponse | null>(null);
+  const { state } = useAppState();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -70,6 +57,32 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
       const [detail, sponsored] = await Promise.all([getActivity(activityId), getSponsoredContent(activityId).catch(() => null)]);
       setA(detail);
       setAds([...(sponsored?.items ?? [])].sort((x, y) => (x.sortOrder ?? 0) - (y.sortOrder ?? 0)));
+      // 준비물별 상품 1개씩 · 예산은 첫 활동 예산(Q04)과 비교만 (가격 필터 아님)
+      const budget = budgetOf(state.answers.q04, state.customAmount.q04);
+      const mats = (detail.materials ?? []).filter((m) => m.materialId).slice(0, 20);
+      if (detail.contentVersion != null && mats.length) {
+        getItemRecommendations(activityId, {
+          activityContentVersion: detail.contentVersion,
+          materialSelections: mats.map((m) => ({ materialId: m.materialId!, ...(budget ? { budgetKrw: budget } : {}) })),
+          maxProductsPerMaterial: 1,
+        })
+          .then(setItems)
+          .catch(async (e) => {
+            // 활동 내용이 바뀜(ITEMREC409_1) → API-25를 다시 읽어 새 contentVersion으로 한 번만 다시
+            if (!(e instanceof ApiError) || e.code !== 'ITEMREC409_1') return setItems(null);
+            const fresh = await getActivity(activityId).catch(() => null);
+            if (!fresh?.contentVersion) return setItems(null);
+            setA(fresh);
+            const freshMats = (fresh.materials ?? []).filter((m) => m.materialId).slice(0, 20);
+            getItemRecommendations(activityId, {
+              activityContentVersion: fresh.contentVersion,
+              materialSelections: freshMats.map((m) => ({ materialId: m.materialId!, ...(budget ? { budgetKrw: budget } : {}) })),
+              maxProductsPerMaterial: 1,
+            })
+              .then(setItems)
+              .catch(() => setItems(null));
+          });
+      }
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -132,96 +145,54 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
     );
   }
 
-  const materials = a.materials ?? [];
   const steps = [...(a.steps ?? [])].sort((x, y) => x.stepNumber - y.stepNumber);
+  const stageName = tree?.server?.roadmap?.stages?.find((st) => st.stageId === a.stageId)?.name;
 
   return (
-    <Screen
-      header={<TopBar title="활동 세부 설명" onAction={() => go(moreHref)} />}
-      footer={
-        <>
-          <Button label={tree?.server ? '이 활동 시작하기' : '이 취미로 나무 심고 시작하기'} onPress={onStart} />
-          <Button label={a.isSaved ? '저장 취소' : '나중에 할래요 · 저장'} variant="ghost" disabled={saving} onPress={toggleSave} />
-        </>
-      }
-      contentStyle={styles.content}
-    >
-      <View style={styles.hero}>
-        <View style={styles.tags}>
-          {a.stageNumber ? <Tag label={`${a.stageNumber}단계`} tone="solid" /> : null}
-          {a.durationMinutes ? <Tag label={`${a.durationMinutes}분`} tone="green" /> : null}
-          {a.estimatedCost != null ? <Tag label={a.estimatedCost ? formatWon(a.estimatedCost) : '0원'} tone="water" /> : null}
-          {a.difficulty ? <Tag label={DIFFICULTY_LABEL[a.difficulty]} tone="gray" /> : null}
-          {a.indoorOutdoor ? <Tag label={PLACE_LABEL[a.indoorOutdoor]} tone="gray" /> : null}
-        </View>
-        <AppText variant="title22Bold" color="brandDeep">
-          {a.title}
-        </AppText>
-        {a.description ? (
-          <AppText variant="callout14Regular" color="textBody">
-            {a.description}
-          </AppText>
-        ) : null}
-      </View>
-
-      {materials.length ? (
-        <Card radius={22} gap={9}>
-          <AppText variant="body16Bold" color="textPrimary">
-            준비물
-          </AppText>
-          {materials.map((m) => (
-            <View key={m.materialId ?? m.name} style={styles.bullet}>
-              <IconSlot name="check" size={16} color="brandPrimary" />
-              <AppText variant="callout14Regular" color="textBody" style={styles.flex}>
-                {`${m.name}${m.quantity ? ` · ${m.quantity}` : ''}${m.isRequired === false ? ' (선택)' : ''}`}
-              </AppText>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-
-      {steps.length ? (
-        <Card radius={22} gap={10}>
-          <AppText variant="body16Bold" color="textPrimary">
-            이렇게 해요
-          </AppText>
-          {steps.map((s) => (
-            <View key={s.stepId} style={styles.step}>
-              <View style={styles.num}>
-                <AppText variant="caption12Bold" color="textOnDark">
-                  {s.stepNumber}
-                </AppText>
-              </View>
-              <View style={styles.flex}>
-                <AppText variant="callout14Bold" color="textPrimary">
-                  {`${s.title}${s.isRequired === false ? ' (선택)' : ''}`}
-                </AppText>
-                {s.description ? (
-                  <AppText variant="caption12Medium" color="textBody">
-                    {s.description}
-                  </AppText>
-                ) : null}
-              </View>
-            </View>
-          ))}
-        </Card>
-      ) : null}
-
-      {(a.cautions ?? []).map((c) => (
-        <InfoNote key={c} text={c} />
-      ))}
-
-      {ads.length ? (
-        <View style={styles.ads}>
-          <AppText variant="caption12Bold" color="textMuted">
-            함께 보면 좋은 제휴 콘텐츠 · 광고
-          </AppText>
-          {ads.map((ad) => (
-            <SponsoredRow key={ad.sponsoredContentId} item={ad} />
-          ))}
-        </View>
-      ) : null}
-    </Screen>
+    <ActivityDetailView
+      m={{
+        title: a.title,
+        group: a.difficulty ? DIFFICULTY_LABEL[a.difficulty] : a.stageNumber ? `${a.stageNumber}단계` : '활동',
+        minutes: a.durationMinutes,
+        goal: a.description,
+        hobbyLine: [tree?.name, a.stageNumber ? `${a.stageNumber}단계${stageName ? ` ${stageName}` : ''}` : null, a.indoorOutdoor ? PLACE_LABEL[a.indoorOutdoor] : null, a.estimatedCost != null ? (a.estimatedCost ? formatWon(a.estimatedCost) : '0원') : null]
+          .filter(Boolean)
+          .join(' · '),
+        materials: (a.materials ?? []).map((m) => `${m.name}${m.quantity ? ` · ${m.quantity}` : ''}${m.isRequired === false ? ' (선택)' : ''}`),
+        steps: steps.map((st) => (st.description ? `${st.title} — ${st.description}` : st.title)),
+        cautions: a.cautions,
+        adsNote: items?.affiliateDisclosure ? [items.affiliateDisclosure, ...(items.notices ?? [])].join(' ') : undefined,
+        ads: [
+          ...(items?.materialResults ?? []).flatMap((r) =>
+            r.products.slice(0, 1).map((p) => ({
+              id: `item-${p.offerRef}`,
+              kind: 'product' as const,
+              title: p.title,
+              seller: `${r.material.name} · ${p.merchantName ?? '제휴 판매처'}`,
+              fit: p.budgetComparison?.message ?? undefined,
+              price: p.displayPrice ?? undefined,
+              label: '제휴',
+              onPress: () => go(`/overlay/external?title=${encodeURIComponent(p.merchantName ?? '판매처')}&url=${encodeURIComponent(p.purchaseUrl)}`),
+            })),
+          ),
+          ...ads.map((ad) => ({
+          id: String(ad.sponsoredContentId),
+          kind: (ad.contentType === 'PLACE' || ad.contentType === 'CLASS' ? 'place' : 'product') as 'place' | 'product',
+          title: ad.title,
+          seller: ad.sponsorName ?? '',
+          fit: ad.description,
+          label: ad.disclosureLabel ?? '광고·제휴',
+          onPress: () => openExternal(ad.externalUrl),
+          })),
+        ],
+        startLabel: tree?.server ? '이 활동 시작하기' : '이 취미로 나무 심고 시작하기',
+        onStart,
+        onMore: () => go(moreHref),
+        saved: !!a.isSaved,
+        saving,
+        onToggleSave: toggleSave,
+      }}
+    />
   );
 }
 
