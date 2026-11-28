@@ -7,7 +7,7 @@
  * - 플러그인 설정을 바꾼 뒤에는 네이티브 폴더를 다시 만들어야 반영된다: npx expo prebuild --clean
  * - Expo Go에서는 SDK가 동작하지 않는다 → 개발용 빌드(npx expo run:android)에서만 SDK 로그인
  */
-const { withAppBuildGradle } = require('expo/config-plugins');
+const { withAppBuildGradle, withProjectBuildGradle } = require('expo/config-plugins');
 
 /**
  * Windows 빌드: 경로 260자 제한 문제
@@ -24,6 +24,26 @@ const withCmakeVersion = (cfg) =>
         /android\s*\{/,
         `android {\n    // hobbytree: cmake version\n    externalNativeBuild { cmake { version "${CMAKE_VERSION}" } }`,
       );
+    }
+    return c;
+  });
+
+/**
+ * 라이브러리 모듈(react-native-reanimated 등)의 C++ 빌드도 같은 CMake를 쓰게 한다
+ * release 빌드는 폴더 이름(RelWithDebInfo)이 길어서, 라이브러리의 기본 CMake(3.22)로는 260자 제한에 걸린다
+ * → android/build.gradle 에서 모든 Android 라이브러리 모듈에 CMake 버전을 지정
+ */
+const withAllCmakeVersion = (cfg) =>
+  withProjectBuildGradle(cfg, (c) => {
+    if (!c.modResults.contents.includes('// hobbytree: cmake version (all modules)')) {
+      c.modResults.contents += `
+// hobbytree: cmake version (all modules)
+subprojects { sub ->
+    sub.plugins.withId('com.android.library') {
+        sub.android.externalNativeBuild.cmake.version = "${CMAKE_VERSION}"
+    }
+}
+`;
     }
     return c;
   });
@@ -50,7 +70,7 @@ module.exports = ({ config }) => {
 
   plugins.push('expo-dev-client');
 
-  // 스플래시: 초록 배경 + 베이지 로고 (npx expo install expo-splash-screen 후 적용)
+  // 스플래시: 크림 배경 + 새 로고(새싹 + HobbyTree) (npx expo install expo-splash-screen 후 적용)
   let hasSplash = false;
   try {
     require.resolve('expo-splash-screen/package.json');
@@ -61,9 +81,24 @@ module.exports = ({ config }) => {
   if (hasSplash) {
     plugins.push([
       'expo-splash-screen',
-      { image: './assets/splash-icon.png', imageWidth: 220, resizeMode: 'contain', backgroundColor: '#0D530E' },
+      { image: './assets/splash-icon.png', imageWidth: 240, resizeMode: 'contain', backgroundColor: '#FDF8E3' },
     ]);
   }
 
-  return withCmakeVersion({ ...config, plugins });
+  // 하비 코치 음성 입력(STT) — 마이크 권한 (npx expo install expo-audio 후 적용)
+  let hasAudio = false;
+  try {
+    require.resolve('expo-audio/package.json');
+    hasAudio = true;
+  } catch {
+    console.warn('[app.config] expo-audio 가 없어 마이크 설정을 건너뜁니다 (npx expo install expo-audio)');
+  }
+  if (hasAudio) {
+    plugins.push([
+      'expo-audio',
+      { microphonePermission: '하비 코치에게 말로 질문할 때 목소리를 글자로 바꾸기 위해 마이크를 사용해요.', recordAudioAndroid: true },
+    ]);
+  }
+
+  return withAllCmakeVersion(withCmakeVersion({ ...config, plugins }));
 };

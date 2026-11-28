@@ -4,6 +4,7 @@
  */
 import type { HobbyKey, TreeStageNo } from '../components/Graphics';
 import type { TagTone } from '../components/Tag';
+import type { ServerTreeInfo } from '../lib/forest';
 
 export interface ActivityStep {
   title: string;
@@ -45,6 +46,8 @@ export interface TreeData {
   /** 지금 하는 활동 진행률 0~1 */
   progress: number;
   recommendations: StageRecommendation[];
+  /** 서버 나무일 때만 (API-18·20·22) — lib/forest.tsx */
+  server?: ServerTreeInfo;
 }
 
 export const ACTIVITIES: Record<string, ActivityDetail> = {
@@ -99,7 +102,7 @@ export const ACTIVITIES: Record<string, ActivityDetail> = {
     category: '피아노',
     description: '오른손 멜로디에 왼손 첫 박 기본음을 붙여 봐요.',
     tags: [
-      { label: '악기 연주 · 2단계', tone: 'solid' },
+      { label: '악기 · 2단계', tone: 'solid' },
       { label: '20분 · 건반', tone: 'green' },
     ],
     steps: [
@@ -165,7 +168,7 @@ export const TREES: TreeData[] = [
   },
   {
     hobby: '악기',
-    name: '악기 연주',
+    name: '악기',
     stage: 2,
     stageLabel: '2단계 · 묘목',
     growthStatus: '완료 1개 · 2개 더 하면 어린 나무',
@@ -194,6 +197,9 @@ export const TREES: TreeData[] = [
 ];
 
 export const MAX_TREE_SLOTS = 5;
+
+/** 서비스에서 지원하는 취미 3개 (서버 카테고리: 요리 · 악기 · 독서 — 팀 결정) */
+export const SUPPORTED_HOBBIES: HobbyKey[] = ['요리', '악기', '독서'];
 
 /** URL 파라미터(hobby) → 나무 */
 export const treeByHobby = (hobby: string | undefined) => TREES.find((t) => t.hobby === hobby) ?? TREES[0];
