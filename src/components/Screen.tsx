@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAndroidKeyboardHeight } from '../lib/keyboard';
 import { COLORS, ColorToken } from '../theme';
 
 export interface ScreenProps {
@@ -45,6 +46,7 @@ export function Screen({
   footerBg,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  const kb = useAndroidKeyboardHeight();
   const [footerH, setFooterH] = useState(0);
   const bottomPad = (footer ? footerH : insets.bottom) + bottomInset + 24;
 
@@ -84,7 +86,8 @@ export function Screen({
 
   return keyboard ? (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      {inner}
+      {/* Android: 키보드 높이만큼 화면을 줄여 입력칸·하단 버튼이 키보드에 가리지 않게 한다 */}
+      <View style={[styles.flex, kb > 0 ? { marginBottom: kb + insets.bottom } : null]}>{inner}</View>
     </KeyboardAvoidingView>
   ) : (
     inner

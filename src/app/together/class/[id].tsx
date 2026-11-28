@@ -39,7 +39,7 @@ function ClassDetail() {
           { k: '준비물', v: c.prep, icon: 'bag' },
         ],
         tree: { stage: c.stage, title: `내 ${c.hobby} 나무와 연결돼요`, sub: `참여하면 ${c.hobby} ${c.stage}단계 활동 1개로 기록돼요` },
-        note: c.bookable ? '제휴 클래스예요. 취소·환불은 판매처 규정을 따라요.' : '예약 오픈 전이에요. 알림을 받으면 예약이 열릴 때 알려드려요.',
+        note: c.bookable ? '제휴 클래스예요. 취소·환불 규정은 클래스마다 달라요.' : '예약 오픈 전이에요. 알림을 받으면 예약이 열릴 때 알려드려요.',
         ctaLabel: `${withComma(c.price)}원 · 예약하기`,
         onCta: () => (c.bookable ? go(`/together/book?id=${c.id}`) : go(`/together/coming-soon?id=${c.id}`)),
         onChat: () => go('/together/chat-soon'),

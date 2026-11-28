@@ -204,7 +204,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   badge: { backgroundColor: COLORS.bgKhaki, borderRadius: 999, paddingVertical: 2, paddingHorizontal: 8 },
   display: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingTop: 6, paddingBottom: 2 },
-  amountInput: { color: COLORS.textPrimary, padding: 0, minWidth: 40, includeFontPadding: false },
+  // Android TextInput은 음수 자간(display34Black -3)이면 첫 글자 왼쪽이 잘려 보여서 입력칸만 자간 0 + 좌우 여백 2
+  amountInput: { color: COLORS.textPrimary, padding: 0, paddingHorizontal: 2, letterSpacing: 0, minWidth: 40, includeFontPadding: false },
   timeDisplay: { paddingTop: 6, paddingBottom: 2 },
   underline: { height: 2, alignSelf: 'stretch', backgroundColor: COLORS.brandPrimary },
   quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

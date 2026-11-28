@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAndroidKeyboardHeight } from '../lib/keyboard';
 import { COLORS, SHADOWS } from '../theme';
 
 const close = () => (router.canGoBack() ? router.back() : router.replace('/home'));
@@ -32,6 +33,8 @@ export interface OverlaySheetProps {
 /** 아래에서 올라오는 바텀 시트 (grabber + 위쪽 radius 32) */
 export function OverlaySheet({ children, onDismiss, style, gap = 12, backdrop }: OverlaySheetProps) {
   const insets = useSafeAreaInsets();
+  // Android: 키보드가 올라오면 시트 아래에 키보드 높이만큼 여백 → 입력 내용이 키보드 위로 보인다
+  const kb = useAndroidKeyboardHeight();
   const y = useRef(new Animated.Value(40)).current;
   useEffect(() => {
     Animated.spring(y, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 18 }).start();
@@ -43,7 +46,7 @@ export function OverlaySheet({ children, onDismiss, style, gap = 12, backdrop }:
       <Animated.View
         style={[
           styles.sheet,
-          { paddingBottom: Math.max(insets.bottom, 16) + 18, gap, transform: [{ translateY: y }] },
+          { paddingBottom: kb > 0 ? kb + insets.bottom + 16 : Math.max(insets.bottom, 16) + 18, gap, transform: [{ translateY: y }] },
           style,
         ]}
       >
