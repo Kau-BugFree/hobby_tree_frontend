@@ -4,6 +4,8 @@
  * - 날짜: 오늘부터 90일 안의 날만 고를 수 있음 (지난 날은 흐리게)
  * - 시간: 오전 9시~오후 8시, 1시간 단위 (오늘은 이미 지난 시간 막음) / 인원: 1~10명 (± → 금액 갱신)
  * - ‘예약하기’ → 예약 완료 모달 (서버 예약 API는 부르지 않음)
+ * - 저장: lib/bookings → 함께 탭 ‘내 예약’에 고른 날짜·시간·인원 그대로 보임
+ *   ?bid= 앱에 저장한 예약 고치기 · ?rid=&date=&hour= 서버 예약(API-38) 고치기 (앱 안에서만 덮어씀)
  * 데이터: 체험 모드 = 클래스 목록(data/together) · 로그인 상태(?eid=) = API-36 (제목·가격만 사용)
  */
 import { useLocalSearchParams } from 'expo-router';
@@ -17,6 +19,7 @@ import { ConfirmModal } from '../../components/ConfirmModal';
 import { hobbyKeyOf, hobbyLabel } from '../../api/mappers';
 import { classById, REFUND_RULES } from '../../data/together';
 import { withComma } from '../../lib/appState';
+import { newBookingKey, useBookings } from '../../lib/bookings';
 import { reset } from '../../lib/nav';
 import { COLORS } from '../../theme';
 
@@ -164,7 +167,15 @@ interface BookModel {
 }
 
 export default function BookScreen() {
-  const { id, eid } = useLocalSearchParams<{ id?: string; eid?: string }>();
+  const params = useLocalSearchParams<{ id?: string; eid?: string; bid?: string; rid?: string; date?: string; hour?: string; people?: string }>();
+  const { get, byReservation, save } = useBookings();
+  const paramRid = params.rid ? Number(params.rid) : undefined;
+  /** 고치는 중인 예약 (앱 저장분 또는 서버 예약을 덮어쓴 값) */
+  const editing = get(params.bid) ?? (paramRid ? byReservation(paramRid) : undefined);
+  const rid = paramRid ?? editing?.rid;
+  const id = params.id ?? editing?.id;
+  const eid = params.eid ?? (editing?.eid != null ? String(editing.eid) : undefined);
+  const isEdit = !!editing || !!rid;
   const [server, setServer] = useState<ExperienceDetail | null>(null);
   const [loading, setLoading] = useState(!!eid);
 
@@ -200,9 +211,12 @@ export default function BookScreen() {
     if (t.getHours() >= HOURS[HOURS.length - 1]) set.delete(ymd(t));
     return set;
   }, []);
-  const [date, setDate] = useState<string | null>(() => [...dates].sort()[0] ?? null);
-  const [hour, setHour] = useState<number | null>(null);
-  const [people, setPeople] = useState(1);
+  const [date, setDate] = useState<string | null>(() => editing?.date ?? params.date ?? [...dates].sort()[0] ?? null);
+  const [hour, setHour] = useState<number | null>(() => {
+    const h = editing?.hour ?? (params.hour ? Number(params.hour) : NaN);
+    return HOURS.includes(h) ? h : null;
+  });
+  const [people, setPeople] = useState(() => Math.max(1, Math.min(MAX_PEOPLE, editing?.people ?? (Number(params.people) || 1))));
   const [done, setDone] = useState(false);
 
   // 오늘이면 지금 이후 시간부터
@@ -217,6 +231,24 @@ export default function BookScreen() {
     return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEK[d.getDay()]})`;
   })() : '';
 
+  const onBook = () => {
+    if (!date || hour == null) return;
+    save({
+      key: editing?.key ?? (rid ? `res-${rid}` : newBookingKey()),
+      title: model.title,
+      meta: model.meta,
+      hobby: model.hobby,
+      price: model.price,
+      date,
+      hour,
+      people,
+      id: eid ? undefined : id,
+      eid: eid ? Number(eid) : undefined,
+      rid,
+    });
+    setDone(true);
+  };
+
   if (loading) {
     return (
       <Screen header={<TopBar title="예약하기" />}>
@@ -230,8 +262,8 @@ export default function BookScreen() {
   return (
     <>
       <Screen
-        header={<TopBar title="예약하기" />}
-        footer={<Button label={`${withComma(model.price * people)}원 · 예약하기`} disabled={!date || !time} onPress={() => setDone(true)} />}
+        header={<TopBar title={isEdit ? '예약 변경' : '예약하기'} />}
+        footer={<Button label={`${withComma(model.price * people)}원 · ${isEdit ? '이대로 변경하기' : '예약하기'}`} disabled={!date || !time} onPress={onBook} />}
         contentStyle={styles.content}
       >
         <View style={styles.summary}>
@@ -268,7 +300,7 @@ export default function BookScreen() {
       <ConfirmModal
         visible={done}
         icon="check"
-        title="예약이 완료됐어요"
+        title={isEdit ? '예약을 변경했어요' : '예약이 완료됐어요'}
         message={`${model.title}\n${dateLabel} ${time ?? ''} · ${people}명 · ${withComma(model.price * people)}원`}
         highlight={hobbyLabel(model.hobby) ? `${hobbyLabel(model.hobby)} 나무와 연결돼요` : undefined}
         confirmLabel="확인"

@@ -2,18 +2,18 @@
  * T-01 서버판 · 함께 탭 (Figma v6 T-01 · T-01-1 · T-01-2 레이아웃)
  *   취미 칩(요리·악기·독서) → 그 취미의 대표 클래스 카드(일러스트) + 근처 다른 활동 목록
  *   클래스·모임 목록(API-35: 가까운 일정순, 커서 ‘더 보기’)
- *   내 예약(API-38: 외부 예약 기록·검증 상태)
+ *   내 예약(API-38 + 앱에서 예약·변경한 값, components/together/MyBookings) → 누르면 T-04에서 일정·인원 변경
  *   항목 → 클래스 상세(API-36)
  */
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorMessage } from '../../api/client';
 import { listExperiences, listMyReservations } from '../../api/endpoints';
 import { hobbyKeyOf, hobbyLabel } from '../../api/mappers';
-import type { ExperienceStatus, ExperienceSummary, MyReservation, ReservationStatus } from '../../api/types';
+import type { ExperienceStatus, ExperienceSummary, MyReservation } from '../../api/types';
 import { CLASS_ART_BY_HOBBY } from '../../assets/classArt';
 import { SUPPORTED_HOBBIES } from '../../data/hobbies';
 import { withComma } from '../../lib/appState';
@@ -31,15 +31,9 @@ import { TAB_BAR_HEIGHT } from '../TabBar';
 import { PlantTreeButton, TabHeader } from '../TabHeader';
 import { Tag } from '../Tag';
 import { Touchable } from '../Touchable';
+import { MyBookings } from '../together/MyBookings';
 
 const STATUS_LABEL: Record<ExperienceStatus, string> = { OPEN: '모집 중', COMING_SOON: '오픈 예정', CLOSED: '마감' };
-const RES_LABEL: Record<ReservationStatus, string> = {
-  REDIRECTED: '예약 페이지로 이동함',
-  PENDING_VERIFICATION: '예약 확인 중',
-  CONFIRMED: '예약 확정',
-  CANCELLED: '취소됨',
-  COMPLETED: '참여 완료',
-};
 
 /** '2026-11-07T14:00:00+09:00' → '11/7(토) 14:00' */
 export function formatWhen(iso?: string | null): string {
@@ -112,29 +106,6 @@ function FeaturedCard({ item }: { item: ExperienceSummary }) {
           <Tag label={`${hobbyLabel(item.hobbyName) || key} 활동으로 인정`} tone="water" />
         </View>
       </View>
-    </Touchable>
-  );
-}
-
-function ReservationRow({ item }: { item: MyReservation }) {
-  return (
-    <Touchable accessibilityLabel={item.title ?? '예약'} onPress={() => go(`/together/class/${item.experienceId}`)} style={styles.row}>
-      <IconTile size={40} radius={14}>
-        <IconSlot name="calendar" size={20} color="brandDeep" />
-      </IconTile>
-      <View style={styles.flex}>
-        <AppText variant="callout14Bold" color="textPrimary">
-          {item.title ?? '클래스'}
-        </AppText>
-        <AppText variant="caption12Medium" color="textMuted">
-          {`${formatWhen(item.startsAt)} · ${RES_LABEL[item.status] ?? item.status}${item.attended ? ' · 참여 확인됨' : ''}`}
-        </AppText>
-      </View>
-      {item.bookingUrl && /^https?:\/\//.test(item.bookingUrl) ? (
-        <Touchable small accessibilityLabel="예약 페이지 열기" onPress={() => Linking.openURL(item.bookingUrl!).catch(() => undefined)}>
-          <IconSlot name="external" size={18} color="textMuted" />
-        </Touchable>
-      ) : null}
     </Touchable>
   );
 }
@@ -240,14 +211,7 @@ export function ServerTogether() {
         ))}
         {hasNext ? <Button label="더 보기" variant="outline" onPress={() => load(cursor)} /> : null}
 
-        {reservations.length ? (
-          <>
-            <SectionTitle title="내 예약" right={`${reservations.length}건`} />
-            {reservations.map((r) => (
-              <ReservationRow key={r.reservationId} item={r} />
-            ))}
-          </>
-        ) : null}
+        <MyBookings reservations={reservations} />
       </ScrollView>
       <ChatbotFab />
     </View>
