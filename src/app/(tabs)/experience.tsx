@@ -115,7 +115,7 @@ function StageCard({ level, title, summary, count, range, done, badge, levelLabe
 /** 로그인 상태 + 내 나무가 있으면 서버판 (같은 화면 모양) */
 export default function ExperienceRoute() {
   const { live, trees } = useForest();
-  return live && trees.length ? <ServerExperience /> : <ExperienceScreen />;
+  return live && trees.some((t) => t.hobby !== '커피') ? <ServerExperience /> : <ExperienceScreen />;
 }
 
 const STATE_BADGE = {
@@ -126,7 +126,9 @@ const STATE_BADGE = {
 
 function ServerExperience() {
   const insets = useSafeAreaInsets();
-  const { trees } = useForest();
+  // 백엔드 요청(11/14): 체험 탭에서는 커피 나무를 보여 주지 않는다 (MY 탭과 같은 기준)
+  const { trees: allTrees } = useForest();
+  const trees = allTrees.filter((t) => t.hobby !== '커피');
   const [hobby, setHobby] = useState<TreeData['hobby']>(trees[0].hobby);
   const tree = trees.find((t) => t.hobby === hobby) ?? trees[0];
   const sv = tree.server!;
