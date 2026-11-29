@@ -50,6 +50,9 @@ export interface AmountSheetProps {
  */
 export function AmountSheet({ code, title, help, initial, max, quickAdd, onConfirm }: AmountSheetProps) {
   const [won, setWon] = useState(initial);
+  // Android 입력칸은 글자보다 넓게 잡혀 숫자와 '원' 사이가 벌어진다 → 같은 글씨로 몰래 그린 글자의 너비를 재서 입력칸 너비로 쓴다
+  const [textW, setTextW] = useState(0);
+  const shown = won ? withComma(won) : '0';
   const invalid = won % 1000 !== 0;
   const set = (n: number) => setWon(Math.max(0, Math.min(max, n)));
 
@@ -58,6 +61,15 @@ export function AmountSheet({ code, title, help, initial, max, quickAdd, onConfi
       <OverlaySheet gap={14}>
         <SheetHead code={code} title={title} />
         <View style={styles.display}>
+          <AppText
+            pointerEvents="none"
+            accessible={false}
+            numberOfLines={1}
+            onLayout={(e) => setTextW(Math.ceil(e.nativeEvent.layout.width))}
+            style={[TYPO.display34Black, styles.amountInput, styles.measure]}
+          >
+            {shown}
+          </AppText>
           <TextInput
             autoFocus
             keyboardType="number-pad"
@@ -65,7 +77,7 @@ export function AmountSheet({ code, title, help, initial, max, quickAdd, onConfi
             placeholder="0"
             placeholderTextColor={COLORS.borderStrong}
             onChangeText={(t) => set(Number(t.replace(/[^0-9]/g, '')) || 0)}
-            style={[TYPO.display34Black, styles.amountInput]}
+            style={[TYPO.display34Black, styles.amountInput, textW ? { width: textW + 6 } : null]}
             accessibilityLabel={`${title} 금액`}
             maxLength={11}
           />
@@ -205,6 +217,7 @@ const styles = StyleSheet.create({
   badge: { backgroundColor: COLORS.bgKhaki, borderRadius: 999, paddingVertical: 2, paddingHorizontal: 8 },
   display: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, paddingTop: 6, paddingBottom: 2 },
   // Android TextInput은 음수 자간(display34Black -3)이면 첫 글자 왼쪽이 잘려 보여서 입력칸만 자간 0 + 좌우 여백 2
+  measure: { position: 'absolute', left: 0, top: 0, opacity: 0 },
   amountInput: { color: COLORS.textPrimary, padding: 0, paddingHorizontal: 2, letterSpacing: 0, minWidth: 40, includeFontPadding: false },
   timeDisplay: { paddingTop: 6, paddingBottom: 2 },
   underline: { height: 2, alignSelf: 'stretch', backgroundColor: COLORS.brandPrimary },
