@@ -40,6 +40,12 @@ const openExternal = (url?: string) => {
   if (url && /^https?:\/\//.test(url)) Linking.openURL(url).catch(() => undefined);
 };
 
+/** 서버 글자 값 정리 — null·undefined·'null' 글자·공백만 있는 값은 빈 값으로 */
+const clean = (v?: string | null) => {
+  const t = (v ?? '').trim();
+  return t && t.toLowerCase() !== 'null' ? t : '';
+};
+
 export function ServerActivity({ activityId, userHobbyId }: { activityId: number; userHobbyId?: number }) {
   const toast = useToast();
   const { trees } = useForest();
@@ -159,7 +165,8 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
           .filter(Boolean)
           .join(' · '),
         materials: (a.materials ?? []).map((m) => `${m.name}${m.quantity ? ` · ${m.quantity}` : ''}${m.isRequired === false ? ' (선택)' : ''}`),
-        steps: steps.map((st) => (st.description ? `${st.title} — ${st.description}` : st.title)),
+        // 서버 활동 데이터에 제목이 비어 있는 단계가 있어 'null — 설명'으로 보이던 문제 → 빈 값·'null' 글자는 빼고 이어 붙인다
+        steps: steps.map((st) => [st.title, st.description].map(clean).filter(Boolean).join(' — ')).filter(Boolean),
         cautions: a.cautions,
         adsNote: items?.affiliateDisclosure ? [items.affiliateDisclosure, ...(items.notices ?? [])].join(' ') : undefined,
         ads: [
