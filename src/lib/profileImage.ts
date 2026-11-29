@@ -1,6 +1,9 @@
 import type { ImagePickerAsset } from 'expo-image-picker';
 
+import { FileSystemUploadType, getInfoAsync, uploadAsync } from 'expo-file-system/legacy';
+
 import { ApiError } from '../api/client';
+import { toFileUri } from '../api/upload';
 import * as API from '../api/endpoints';
 import type { ImageContentType } from '../api/types';
 
@@ -26,10 +29,11 @@ function contentTypeOf(a: ImagePickerAsset): ImageContentType | null {
 export async function uploadProfileImage(asset: ImagePickerAsset): Promise<string | null> {
   const contentType = contentTypeOf(asset);
   if (!contentType) throw new Error('JPEG·PNG·WebP 사진만 올릴 수 있어요');
-  const blob = await (await fetch(asset.uri)).blob();
+  const fileUri = toFileUri(asset.uri);
   // (11/28) 시스템 자르기를 끈 뒤로는 원본을 압축한 파일이 올라감 → asset.fileSize(원본 기준)와 실제 바이트가 달라질 수 있어
-  //         서버가 발급 때 받은 크기와 올라간 파일 크기가 안 맞으면 실패한다. 실제로 보내는 바이트 수를 쓴다.
-  const fileSize = blob.size || asset.fileSize || 0;
+  //         서버가 발급 때 받은 크기와 올라간 파일 크기가 안 맞으면 실패한다. 디스크의 실제 파일 크기를 쓴다.
+  const info = await getInfoAsync(fileUri).catch(() => null);
+  const fileSize = (info && info.exists ? info.size : 0) || asset.fileSize || 0;
   if (!fileSize || fileSize > MAX_SIZE) throw new Error('5MB 이하 사진만 올릴 수 있어요');
 
   const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
@@ -43,14 +47,21 @@ export async function uploadProfileImage(asset: ImagePickerAsset): Promise<strin
     });
   const up = await step('API-08', API.issueProfileImageUploadUrl({ fileName, contentType, fileSize }));
 
-  const put = await fetch(up.uploadUrl, {
-    method: up.method ?? 'PUT',
-    headers: { 'Content-Type': contentType, ...(up.requiredHeaders ?? {}) },
-    body: blob,
+  // (11/29) RN fetch + Blob 본문은 안드로이드에서 본문이 비거나 길이가 달라져 서명 URL이 거절함(UPLOAD_PUT_FAILED)
+  //         → 파일을 그대로 바이너리로 올리는 uploadAsync(BINARY_CONTENT)로 바꿈. 헤더는 발급 응답의 requiredHeaders를 그대로.
+  const headers: Record<string, string> = { 'Content-Type': contentType, ...(up.requiredHeaders ?? {}) };
+  const put = await uploadAsync(up.uploadUrl, fileUri, {
+    httpMethod: up.method ?? 'PUT',
+    uploadType: FileSystemUploadType.BINARY_CONTENT,
+    headers,
+  }).catch((e) => {
+    throw new ApiError(0, 'UPLOAD_PUT_NETWORK', `사진을 올리지 못했어요. 네트워크를 확인해 주세요. (${e instanceof Error ? e.message : ''})`);
   });
-  if (!put.ok) {
-    if (__DEV__) console.warn('[UPLOAD] PUT', put.status, await put.text().catch(() => ''));
-    throw new ApiError(put.status, 'UPLOAD_PUT_FAILED', '사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+  if (put.status < 200 || put.status >= 300) {
+    // 저장소(S3 등)의 오류 코드(예: SignatureDoesNotMatch)를 같이 보여 BE가 서명 조건을 바로 확인하게 한다
+    const s3 = /<Code>([^<]+)<\/Code>/.exec(put.body ?? '')?.[1];
+    if (__DEV__) console.warn('[UPLOAD] PUT', put.status, put.body);
+    throw new ApiError(put.status, `UPLOAD_PUT_FAILED_${put.status}${s3 ? ` · ${s3}` : ''}`, '사진을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
   }
 
   const res = await step('API-06', API.updateProfile({ profileImageKey: up.objectKey }));
