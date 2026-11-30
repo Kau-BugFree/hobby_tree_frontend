@@ -28,7 +28,7 @@ const LEVEL = ['쉬웠어요', '적당해요', '어려웠어요'] as const;
 const LEVEL_TO_SERVER = { 쉬웠어요: 'EASY', 적당해요: 'APPROPRIATE', 어려웠어요: 'HARD' } as const;
 
 export default function RecordSheet() {
-  const p = useLocalSearchParams<{ hobby?: string; recordId?: string; version?: string; title?: string; requiredLeft?: string }>();
+  const p = useLocalSearchParams<{ hobby?: string; recordId?: string; version?: string; title?: string; requiredLeft?: string; userHobbyId?: string }>();
   const recordId = Number(p.recordId) || 0;
   const mock = treeByHobby(p.hobby ?? '독서');
   const mockA = ACTIVITIES[mock.currentActivityId];
@@ -61,7 +61,14 @@ export default function RecordSheet() {
         res = await completeActivityRecord(recordId, { ...body, expectedVersion: fresh.version });
       }
       reload();
-      swap(res.growth?.stageChanged ? '/home/growth' : '/home/record-done');
+      const g = res.growth;
+      if (g?.stageChanged) {
+        // 실제로 오른 단계를 성장 화면에 넘긴다 (이전 → 새 단계, 최고 단계 여부)
+        const uh = res.userHobbyId ?? p.userHobbyId ?? '';
+        const to = g.currentStageNumber ?? '';
+        const from = g.previousStageNumber ?? (typeof to === 'number' ? to - 1 : '');
+        swap(`/home/growth?uh=${uh}&from=${from}&to=${to}&max=${g.isMaxStage ? 1 : 0}`);
+      } else swap('/home/record-done');
     } catch (e) {
       const msg =
         e instanceof ApiError && e.code === 'RECORD409_4'

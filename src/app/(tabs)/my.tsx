@@ -86,6 +86,8 @@ function LogoutRow() {
   const { signedIn, signOut, withdraw } = useSession();
   const toast = useToast();
   const [busy, setBusy] = React.useState(false);
+  /** API-07 회원 탈퇴 — 앱 모달로 한 번 더 확인 (훅은 조건문보다 먼저 호출해야 로그인 상태가 바뀌어도 순서가 같다) */
+  const [confirmWithdraw, setConfirmWithdraw] = React.useState(false);
   if (!signedIn) return null;
   /** 먼저 로그인 화면으로 옮긴 뒤 세션을 정리한다 (MY 화면이 로그아웃 상태로 다시 그려지다 멈추지 않게) */
   const onPress = async () => {
@@ -98,8 +100,6 @@ function LogoutRow() {
     }
     toast({ title: '로그아웃했어요', icon: 'info' });
   };
-  /** API-07 회원 탈퇴 — 앱 모달로 한 번 더 확인 */
-  const [confirmWithdraw, setConfirmWithdraw] = React.useState(false);
   const onWithdraw = async () => {
     setBusy(true);
     try {

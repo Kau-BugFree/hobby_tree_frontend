@@ -162,9 +162,8 @@ export function ServerClassDetail({ experienceId }: { experienceId: number }) {
           ? '예약 오픈 전이에요. 알림을 받으면 예약이 열릴 때 알려드려요.'
           : '제휴 클래스예요. 취소·환불 규정은 클래스마다 달라요.',
         ctaLabel,
-        // 11/28: 예약은 T-04에서 날짜·시간·인원을 고르는 화면 흐름이라 서버 일정(세션)이 없어도 누를 수 있게 한다
-        //       (일정이 없는 업체는 '일정 미정'으로 버튼이 꺼져 예약 화면이 안 뜨던 문제)
-        ctaDisabled: busy || closed || (comingSoon ? !!c.isOpenNotificationSubscribed : false),
+        // 예약은 T-04 달력에서 날짜를 고르므로 서버 일정(sessionId)이 없어도 막지 않는다
+        ctaDisabled: busy || closed || (comingSoon && !!c.isOpenNotificationSubscribed),
         onCta: comingSoon ? onSubscribe : () => go(`/together/book?eid=${experienceId}`),
         onChat: () => go('/together/chat-soon'),
         onMore: () => go(`/overlay/more?title=${encodeURIComponent(c.title)}&path=${encodeURIComponent(`/class/${c.experienceId}`)}`),
