@@ -317,7 +317,7 @@ export default function OnboardingRecommend() {
           지금 조건에 맞는 취미를 찾지 못했어요. 예산이나 시간을 조금 넓혀 다시 추천받아 보세요.
         </AppText>
       ) : null}
-      <EngineNotes engine={engine} />
+      {/* (12/1 회의 결정) 추천 목록 위 엔진 안내·확인 문구 박스는 화면에서 뺀다 — 취미 선택만 남김 */}
       {signedIn && !rec && !loading ? (
         <AppText variant="caption12Medium" color="textMuted">
           서버 추천이 없어 기본 추천을 보여 드려요
