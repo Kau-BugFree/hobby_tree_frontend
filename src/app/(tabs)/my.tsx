@@ -121,7 +121,8 @@ function LogoutRow() {
   return (
     <View style={styles.accountRow}>
       <Touchable accessibilityLabel="로그아웃" disabled={busy} onPress={onPress} style={styles.logout}>
-        <AppText variant="callout14Bold" color="textMuted">
+        {/* 12/2 시안 A: 로그아웃은 빨간 글씨로 (회원 탈퇴는 그대로 회색) */}
+        <AppText variant="callout14Bold" color="accentDanger">
           {busy ? '처리하는 중…' : '로그아웃'}
         </AppText>
       </Touchable>
