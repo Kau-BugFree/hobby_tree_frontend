@@ -10,6 +10,7 @@ import { AppText, Screen, TagRow, TopBar } from '../../../components';
 import { AskCoachButton, DoneButton, StepList, TimerCard, TimerSnapshot } from '../../../components/activity/ActivityParts';
 import { ACTIVITIES, treeByHobby } from '../../../data/hobbies';
 import { readTimerMemo, TimerMemo, writeTimerMemo } from '../../../lib/activityTimer';
+import { logEvent } from '../../../lib/eventLog';
 import { go } from '../../../lib/nav';
 import { useSession } from '../../../lib/session';
 import { ServerActivityRun } from '../../../components/server/ServerActivityRun';
@@ -52,7 +53,12 @@ function ActivityScreen() {
   );
 
   // Figma: 독서(H-07-4)는 기록 시트(H-04), 나머지(H-07-1~3)는 기록 완료(OV-10)로 이어진다.
-  const onFinish = () => (tree.hobby === '독서' ? go(`/home/record?hobby=${tree.hobby}`) : go('/home/record-done'));
+  // 독서는 기록 시트(record.tsx)에서 완료 내역을 남기고, 나머지는 여기서 남긴다 (12/1 회의: 알림 탭 내역)
+  const onFinish = () => {
+    if (tree.hobby === '독서') return go(`/home/record?hobby=${tree.hobby}`);
+    logEvent({ type: 'ACTIVITY_DONE', title: `${a.title} · 활동 완료`, sub: `${tree.name} 나무`, href: '/home' });
+    go('/home/record-done');
+  };
 
   return (
     <Screen

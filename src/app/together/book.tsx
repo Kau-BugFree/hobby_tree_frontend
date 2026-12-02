@@ -20,6 +20,7 @@ import { hobbyKeyOf, hobbyLabel } from '../../api/mappers';
 import { classById, REFUND_RULES } from '../../data/together';
 import { withComma } from '../../lib/appState';
 import { newBookingKey, useBookings } from '../../lib/bookings';
+import { logEvent } from '../../lib/eventLog';
 import { reset } from '../../lib/nav';
 import { COLORS } from '../../theme';
 
@@ -245,6 +246,13 @@ export default function BookScreen() {
       id: eid ? undefined : id,
       eid: eid ? Number(eid) : undefined,
       rid,
+    });
+    // 12/1 회의: 알림 탭에 예약 완료·변경 내역을 남긴다
+    logEvent({
+      type: isEdit ? 'BOOKING_CHANGED' : 'BOOKED',
+      title: `${model.title} · 예약 ${isEdit ? '변경' : '완료'}`,
+      sub: `${dateLabel} ${hourLabel(hour)} · ${people}명`,
+      href: '/together',
     });
     setDone(true);
   };

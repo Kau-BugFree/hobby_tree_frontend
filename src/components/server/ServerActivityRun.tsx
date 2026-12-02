@@ -17,6 +17,7 @@ import { ApiError } from '../../api/client';
 import { getActivity, getActivityRecord, saveActivityProgress, startActivity } from '../../api/endpoints';
 import type { ActivityStep } from '../../api/types';
 import { readTimerMemo, writeTimerMemo } from '../../lib/activityTimer';
+import { logEvent } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
 import { go } from '../../lib/nav';
 import { COLORS } from '../../theme';
@@ -85,9 +86,15 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
           title?: string;
           elapsedSeconds?: number;
         } | null = null;
+        /** 이번에 새로 시작한 활동인지 (이어하기·reused는 알림 내역에 남기지 않음) */
+        let startedNew = false;
         try {
           if (recordId) rec = await getActivityRecord(recordId);
-          else if (userHobbyId && activityId) rec = await startActivity(userHobbyId, activityId);
+          else if (userHobbyId && activityId) {
+            const started = await startActivity(userHobbyId, activityId);
+            rec = started;
+            startedNew = !started.reused;
+          }
         } catch (e) {
           // 서버에 활동 기록 API가 없거나 연결이 안 될 때만 이 기기에서 진행, 나머지 업무 오류는 그대로 안내
           const routeMissing = !(e instanceof ApiError) || e.code === 'COMMON404_1' || (e.status === 404 && !e.code);
@@ -98,6 +105,10 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
         const id = rec?.activityId ?? activityId;
         const detail = id ? await getActivity(id).catch(() => null) : null;
         const steps = [...(rec?.steps ?? detail?.steps ?? [])].sort((a, b) => a.stepNumber - b.stepNumber);
+        // 12/1 회의: 알림 탭에 활동 시작 내역을 남긴다
+        if (startedNew) {
+          logEvent({ type: 'ACTIVITY_STARTED', title: `${rec?.title ?? detail?.title ?? '활동'} · 활동 시작`, sub: '홈에서 이어서 할 수 있어요', href: '/home' });
+        }
         // 3) 타이머: 서버 경과 시간 + 기기에 기억한 값(서버 저장이 실패했을 수 있음) 중 큰 값부터 이어서
         const key = timerKey(rec?.recordId ?? null);
         const memo = key ? await readTimerMemo(key) : null;
