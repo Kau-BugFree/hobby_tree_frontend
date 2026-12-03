@@ -7,7 +7,7 @@ import { ACTIVITIES } from '../../data/hobbies';
 import { go } from '../../lib/nav';
 import { COLORS, shadow } from '../../theme';
 import { AppText } from '../AppText';
-import { HobbyIcon, IconTile, TreeStage } from '../Graphics';
+import { HobbyIcon, IconTile, STAGE_NAME, TreeStage, TreeStageNo } from '../Graphics';
 import { IconSlot } from '../IconSlot';
 import { Tag } from '../Tag';
 import { Touchable } from '../Touchable';
@@ -15,8 +15,37 @@ import { Touchable } from '../Touchable';
 /** 한 페이지 너비 (Figma Hobby page w:326) */
 export const HOBBY_PAGE_WIDTH = 326;
 
+/** 받침 있으면 ‘으로’, 없거나 ㄹ 받침이면 ‘로’ */
+const ro = (word: string) => {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  if (c < 0 || c > 11171) return '로';
+  const jong = c % 28;
+  return jong === 0 || jong === 8 ? '로' : '으로';
+};
+
+/**
+ * 지금 단계 안의 진행 (12/1): 단계당 활동 수(growthRule, 기본 3) 중 몇 개를 했는지 · 몇 개 남았는지
+ * 서버 나무 = remainingCountForNextStage, 체험 나무 = 예시 문구(‘완료 N개 · M개 더 하면 …’)에서 읽음
+ */
+function stageProgress(tree: TreeData) {
+  const sv = tree.server;
+  const per = Math.max(1, sv?.roadmap?.growthRule?.distinctActivitiesPerStage ?? 3);
+  const left = sv ? sv.remaining : Number(/(\d+)개 더/.exec(tree.growthStatus)?.[1] ?? NaN);
+  const isMax = sv ? !!sv.isMaxStage || tree.stage >= 5 : tree.stage >= 5;
+  const remaining = Number.isFinite(left as number) && left != null ? Math.max(0, Math.min(per, left as number)) : null;
+  const done = remaining != null ? per - remaining : (sv ? sv.completed : 0) % per;
+  return { per, done: isMax ? per : done, remaining, isMax };
+}
+
 /** Figma "Tree card/…" : 그라데이션 카드 + 나무 + 6칸 단계 트랙 + 성장 상태 */
 export function TreeCard({ tree }: { tree: TreeData }) {
+  const { per, done, remaining, isMax } = stageProgress(tree);
+  const name = STAGE_NAME[tree.stage];
+  const next = STAGE_NAME[Math.min(5, tree.stage + 1) as TreeStageNo];
+  const line1 = isMax ? `${name} 단계 완료` : `${name} 단계 ${done}/${per} 완료`;
+  const line2 = isMax
+    ? '가장 높은 단계까지 자랐어요!'
+    : `${remaining ?? per - done}개 더 하면 ${next}${ro(next)} 성장해요!`;
   return (
     <LinearGradient colors={[COLORS.bgForest2, COLORS.bgForest]} style={[styles.treeCard, CARD_SHADOW]}>
       <View style={styles.treeTop}>
@@ -37,15 +66,21 @@ export function TreeCard({ tree }: { tree: TreeData }) {
         ))}
       </View>
       <View style={styles.growth}>
-        <View style={styles.growthIcon}>
-          <IconSlot name="sprout" size={22} color="textOnDark" />
+        <View style={styles.growthIcon} accessibilityLabel={`이번 단계 활동 ${per}개 중 ${done}개 완료`}>
+          {/* 이번 단계 활동 진행 — 위쪽 단계 트랙처럼 찬 칸 = 완료한 활동 */}
+          <View style={styles.miniTrack}>
+            {Array.from({ length: per }, (_, i) => (
+              <View key={i} style={[styles.miniSeg, { backgroundColor: i < done ? COLORS.paletteKhaki : COLORS.onDarkTrack }]} />
+            ))}
+          </View>
+          <IconSlot name="sprout" size={18} color="textOnDark" />
         </View>
         <View style={styles.flex}>
-          <AppText variant="callout14Bold" color="textOnDark">
-            {tree.growthStatus}
+          <AppText variant="callout14Bold" color="textOnDark" numberOfLines={1}>
+            {line1}
           </AppText>
-          <AppText variant="micro11Bold" color="textOnDarkMuted">
-            {tree.stageTitle}
+          <AppText variant="caption12Medium" color="textOnDarkMuted" numberOfLines={1}>
+            {line2}
           </AppText>
         </View>
       </View>
@@ -239,8 +274,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 3,
     backgroundColor: COLORS.onDarkTile,
   },
+  miniTrack: { flexDirection: 'row', gap: 2, width: 26 },
+  miniSeg: { flex: 1, height: 3, borderRadius: 2 },
   bentoRow: { flexDirection: 'row', gap: 10 },
   bento: {
     flex: 1,
