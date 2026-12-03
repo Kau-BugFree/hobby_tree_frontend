@@ -14,6 +14,7 @@ import type { ActivityRecordItem, HobbyStage, Roadmap, StageState, TreeStatus, U
 import { Touchable } from '../Touchable';
 import { useForest } from '../../lib/forest';
 import { go, reset } from '../../lib/nav';
+import { growText, stageProgressText } from '../../lib/stageText';
 import { COLORS } from '../../theme';
 import { AppText } from '../AppText';
 import { Button } from '../Button';
@@ -160,16 +161,14 @@ export function ServerRoadmap({ userHobbyId }: { userHobbyId: number }) {
       stage: s.stageNumber,
       title: `${s.stageNumber}단계 ${STAGE_NAME[lvl]}${s.name && s.name !== STAGE_NAME[lvl] ? ` · ${s.name}` : ''}`,
       state,
-      tag: state === 'done' ? '완료' : need ? `완료 ${doneHere}/${need}` : '지금 단계',
+      tag: state === 'done' ? '완료' : need ? `${Math.min(doneHere, need)}/${need} 완료` : '지금 단계',
       right: count != null ? `활동 ${count}개` : s.unlockAtDistinctCompletedCount ? `${s.unlockAtDistinctCompletedCount}개 완료 시 열림` : undefined,
       rows:
         state === 'current' && cur
           ? [{ id: `cur-${cur.recordId}`, title: `${cur.title ?? '활동'} · 진행 중 ${cur.progressPercent ?? 0}%`, done: false }]
           : [],
-      rest:
-        state === 'current' && tree.remainingCountForNextStage != null && !tree.isMaxStage
-          ? `${tree.remainingCountForNextStage}개 더 하면 다음 단계`
-          : undefined,
+      // 12/3: "N개 더 하면 ○○으로 성장해요!"는 위 요약 카드에 보여 주고, 단계 칸에는 "0/3 완료" 태그만
+      rest: undefined,
       onPress: () => openStage(s.stageId),
     };
   });
@@ -185,7 +184,17 @@ export function ServerRoadmap({ userHobbyId }: { userHobbyId: number }) {
           headline: `${hobbyLabel(tree.hobbyName)} 나무 · ${tree.currentStageNumber}단계 ${tree.currentStageName ?? STAGE_NAME[stageNo]}`,
           sub: tree.isMaxStage
             ? `최고 단계예요 · 전체 완료 ${tree.distinctCompletedActivityCount ?? 0}개`
-            : `${tree.currentStageNumber}단계 완료 ${tree.currentStageCompletedCount ?? 0}개 · 전체 완료 ${tree.distinctCompletedActivityCount ?? 0}개`,
+            : // 12/3: 홈 나무 카드와 같은 표기 ("새싹 단계 0/3 완료" + "3개 더 하면 묘목으로 성장해요!")
+              [
+                stageProgressText(
+                  tree.currentStageNumber,
+                  tree.currentStageCompletedCount ?? 0,
+                  tree.currentStageRequiredCount ?? per ?? (tree.currentStageCompletedCount ?? 0) + (tree.remainingCountForNextStage ?? 0),
+                ),
+                tree.remainingCountForNextStage != null ? growText(tree.currentStageNumber, tree.remainingCountForNextStage) : '',
+              ]
+                .filter(Boolean)
+                .join('\n'),
           sectionRight: `${doneStages}/${total} 단계 완료`,
           nodes,
           resume: cur

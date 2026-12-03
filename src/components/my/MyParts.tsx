@@ -11,6 +11,7 @@ import { Image, StyleSheet, View } from 'react-native';
 
 import type { TreeData } from '../../data/hobbies';
 import { formatManWon } from '../../lib/appState';
+import { growText, stageProgressText } from '../../lib/stageText';
 import { COLORS } from '../../theme';
 import { AppText } from '../AppText';
 import { HobbyIcon, STAGE_NAME, TreeStage, TreeStageNo } from '../Graphics';
@@ -53,6 +54,24 @@ export function StageTrack({ stage, total = 6 }: { stage: TreeStageNo; total?: n
 
 /* ───────── M-01 로드맵 행 ───────── */
 
+/** 한 단계에서 다음 단계로 자라는 데 필요한 활동 수 (서버 growthRule이 없을 때) */
+const NEED_PER_STAGE = 3;
+
+/**
+ * 12/3: 홈 나무 카드와 같은 표기
+ * "씨앗 단계 1/3 완료" + 줄바꿈 + "2개 더 하면 새싹으로 성장해요!"
+ */
+function stageLines(tree: TreeData): string {
+  const sv = tree.server;
+  if (sv?.isMaxStage) return `${STAGE_NAME[tree.stage]} 단계 · 최고 단계예요`;
+  const need = sv?.roadmap?.growthRule?.distinctActivitiesPerStage ?? NEED_PER_STAGE;
+  // 로그인: 서버가 준 남은 개수 · 체험 모드: 가짜 데이터 문구("2개 더 하면")에서 읽는다
+  const remaining = sv ? sv.remaining : Number(/(\d+)개 더/.exec(tree.growthStatus)?.[1]);
+  if (remaining == null || !Number.isFinite(remaining)) return `${STAGE_NAME[tree.stage]} 단계`;
+  const left = Math.max(0, Math.min(need, remaining));
+  return `${stageProgressText(tree.stage, need - left, need)}\n${growText(tree.stage, left)}`;
+}
+
 export function RoadmapRow({ tree, onPress }: { tree: TreeData; onPress: () => void }) {
   return (
     <Touchable accessibilityLabel={`${tree.name} 로드맵, ${tree.stageLabel}`} onPress={onPress} style={styles.roadRow}>
@@ -68,7 +87,7 @@ export function RoadmapRow({ tree, onPress }: { tree: TreeData; onPress: () => v
         </View>
         <StageTrack stage={tree.stage} />
         <AppText variant="caption12Medium" color="textMuted">
-          {`${tree.stage}단계 ${tree.growthStatus}`}
+          {stageLines(tree)}
         </AppText>
       </View>
       <IconSlot name="chev" size={18} color="textMuted" />
