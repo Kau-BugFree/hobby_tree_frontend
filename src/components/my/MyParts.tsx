@@ -10,7 +10,7 @@ import React from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import type { TreeData } from '../../data/hobbies';
-import { formatManWon } from '../../lib/appState';
+import { formatWon } from '../../lib/appState';
 import { COLORS } from '../../theme';
 import { AppText } from '../AppText';
 import { HobbyIcon, STAGE_NAME, TreeStage, TreeStageNo } from '../Graphics';
@@ -131,7 +131,8 @@ export interface BudgetSliderProps {
   onChange: (v: number) => void;
 }
 
-const won = (v: number) => (v === 0 ? '0원' : formatManWon(v));
+// 12/3: 예산 슬라이더는 ‘2만 원’ 대신 숫자로만 (20,000원 · 0원 · 100,000원)
+const won = (v: number) => formatWon(v);
 
 /** Figma Slider: 트랙 8 · 채움 brand/primary · 썸 22 (네이티브 Slider로 구현, 썸 모양은 OS 기본) */
 export function BudgetSlider({ label, value, min, max, step, onChange }: BudgetSliderProps) {
