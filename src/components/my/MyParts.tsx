@@ -11,8 +11,8 @@ import { Image, StyleSheet, View } from 'react-native';
 
 import type { TreeData } from '../../data/hobbies';
 import { formatManWon } from '../../lib/appState';
-import { growText, stageProgressText } from '../../lib/stageText';
 import { COLORS } from '../../theme';
+import { growText, stageProgressText } from '../../lib/stageText';
 import { AppText } from '../AppText';
 import { HobbyIcon, STAGE_NAME, TreeStage, TreeStageNo } from '../Graphics';
 import { IconSlot } from '../IconSlot';
