@@ -6,9 +6,11 @@
  * - 예산: 월/1회 슬라이더 · 시간: 일주일/1회 단일 칩
  * - ‘저장하기’ → 상태 반영 후 M-01로 돌아감. 화면 안 값은 저장 전까지 로컬 상태로만 바뀐다.
  * 로그인 상태: 닉네임·연령대는 API-06 PATCH /users/me로 서버에도 저장 (실패하면 화면에 남고 안내)
- * TODO(API): 나머지 항목(관심 취미·예산 등)은 취향 API-11과 연결 예정
+ * 예산(12/1 회의): 온보딩 Q04(1회)·Q05(월) 답을 슬라이더에 그대로 보여 주고, 바꾸면 저장
+ *   - 체험 모드: 이 기기의 온보딩 답변 · 로그인 상태: API-12로 저장된 설문을 읽고 API-11로 Q04·Q05만 바꿔 다시 저장
+ * TODO(API): 관심 취미·시간 등 나머지 항목도 취향 API-11과 연결 예정
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText, Button, ChipGroup, IconSlot, InfoNote, Screen, TopBar, Touchable, useToast } from '../../components';
@@ -25,10 +27,12 @@ import {
   WEEK_TIME_OPTIONS,
 } from '../../data/my';
 import { STEP3 } from '../../data/onboarding';
-import { errorMessage } from '../../api/client';
-import { updateProfile } from '../../api/endpoints';
-import { ageToServer, NICKNAME_MAX } from '../../api/mappers';
+import { ApiError, errorMessage } from '../../api/client';
+import { getPreferences, savePreferences, updateProfile } from '../../api/endpoints';
+import { ageToServer, NICKNAME_MAX, QUESTIONNAIRE_SCHEMA } from '../../api/mappers';
+import type { Preferences } from '../../api/types';
 import { nextSelection, useAppState } from '../../lib/appState';
+import { answerOfAmount, budgetFromAnswers, budgetFromQuestionnaire, BudgetPair, withBudget } from '../../lib/budget';
 import { useSession } from '../../lib/session';
 import { recordConsent } from '../../lib/locationConsent';
 import { isNicknameTakenError, NICKNAME_GUIDE, useNicknameCheck } from '../../lib/nickname';
@@ -43,10 +47,15 @@ const EXCLUDE_EXCLUSIVE = EXCLUDE_GROUP?.exclusive ?? ['없음'];
 const NICK_MAX = NICKNAME_MAX;
 
 export default function ProfileScreen() {
-  const { state, update, setAnswer } = useAppState();
+  const { state, update, setAnswer, updateServer } = useAppState();
   const toast = useToast();
   const [nick, setNick] = useState(state.userName);
-  const [profile, setProfile] = useState<ProfileData>(state.profile);
+  // 온보딩에서 고른 예산(Q04·Q05)이 있으면 그 값으로 시작
+  const [profile, setProfile] = useState<ProfileData>(() => ({ ...state.profile, ...budgetFromAnswers(state.answers, state.customAmount) }));
+  /** 화면을 열었을 때(또는 서버에서 읽었을 때)의 예산 — 저장할 때 바뀐 것만 보낸다 */
+  const baseBudget = useRef({ monthBudget: profile.monthBudget, onceBudget: profile.onceBudget });
+  const budgetTouched = useRef(false);
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [interests, setInterests] = useState<InterestOption[]>(state.picked.map(hobbyToInterest));
   const [exclude, setExclude] = useState<string[]>(
     Array.isArray(state.answers.q09Exclude) ? state.answers.q09Exclude : [],
@@ -58,7 +67,76 @@ export default function ProfileScreen() {
   const nickCheck = useNicknameCheck(nick, state.userName);
   const canSave = nickCheck.ok && interests.length > 0 && !saving;
 
+  /** 로그인 상태: 서버에 저장된 온보딩 설문(API-12)에서 예산을 읽어 슬라이더에 */
+  useEffect(() => {
+    if (!signedIn) return;
+    let alive = true;
+    getPreferences()
+      .then((p) => {
+        if (!alive) return;
+        setPrefs(p);
+        const b = budgetFromQuestionnaire(p.questionnaire);
+        if (b.monthBudget == null && b.onceBudget == null) return;
+        baseBudget.current = { ...baseBudget.current, ...b };
+        if (!budgetTouched.current) setProfile((cur) => ({ ...cur, ...b }));
+        // MY 카드 태그(#월 ○만 원)도 서버 값으로
+        update({ profile: { ...state.profile, ...b } });
+      })
+      .catch(() => undefined); // 아직 저장된 설문이 없거나 읽기 실패 → 기기 값 그대로
+    return () => {
+      alive = false;
+    };
+  }, [signedIn]);
+
+  const changeBudget = (p: Partial<ProfileData>) => {
+    budgetTouched.current = true;
+    patch(p);
+  };
+
+  /** 처음 값과 달라진 예산만 */
+  const budgetChange = (): BudgetPair => ({
+    ...(profile.monthBudget !== baseBudget.current.monthBudget ? { monthBudget: profile.monthBudget } : {}),
+    ...(profile.onceBudget !== baseBudget.current.onceBudget ? { onceBudget: profile.onceBudget } : {}),
+  });
+
+  /** API-11 — 저장된 설문 전체에서 Q04·Q05만 바꿔 다시 저장 (버전이 어긋나면 새로 읽고 한 번 더) */
+  const saveBudgetToServer = async (change: BudgetPair) => {
+    let cur = prefs ?? (await getPreferences());
+    for (let attempt = 0; ; attempt++) {
+      const questionnaire = withBudget(cur.questionnaire, change);
+      try {
+        const saved = await savePreferences({
+          optionsVersion: cur.questionnaire?.schema_version ?? QUESTIONNAIRE_SCHEMA,
+          expectedVersion: cur.preferencesVersion ?? 0,
+          questionnaire,
+        });
+        updateServer({ preferencesVersion: saved.preferencesVersion });
+        return;
+      } catch (e) {
+        if (attempt > 0 || !(e instanceof ApiError) || e.status !== 409) throw e;
+        cur = await getPreferences();
+      }
+    }
+  };
+
+  /** 이 기기의 온보딩 답변도 같은 값으로 (MY 카드 태그·다시 추천받을 때 같은 예산) */
+  const saveBudgetToAnswers = (change: BudgetPair) => {
+    const custom = { ...state.customAmount };
+    if (change.onceBudget != null) {
+      const a = answerOfAmount('q04', change.onceBudget);
+      setAnswer('q04', a.answer);
+      if (a.custom != null) custom.q04 = a.custom;
+    }
+    if (change.monthBudget != null) {
+      const a = answerOfAmount('q05', change.monthBudget);
+      setAnswer('q05', a.answer);
+      if (a.custom != null) custom.q05 = a.custom;
+    }
+    return custom;
+  };
+
   const onSave = async () => {
+    const change = budgetChange();
     if (signedIn) {
       setSaving(true);
       try {
@@ -67,12 +145,22 @@ export default function ProfileScreen() {
         // 닉네임 중복(409 USER409_2)은 모달·토스트 없이 입력칸 밑 빨간 글씨로 (11/16 회의)
         if (isNicknameTakenError(e)) nickCheck.markTaken();
         else toast({ title: '프로필을 저장하지 못했어요', sub: errorMessage(e), icon: 'info' });
-        return;
-      } finally {
         setSaving(false);
+        return;
       }
+      if (change.monthBudget != null || change.onceBudget != null) {
+        try {
+          await saveBudgetToServer(change);
+        } catch (e) {
+          toast({ title: '예산을 저장하지 못했어요', sub: errorMessage(e), icon: 'info' });
+          setSaving(false);
+          return;
+        }
+      }
+      setSaving(false);
     }
-    update({ userName: nick.trim(), profile, picked: interests.map(interestToHobby) });
+    const customAmount = saveBudgetToAnswers(change);
+    update({ userName: nick.trim(), profile, picked: interests.map(interestToHobby), customAmount });
     setAnswer('q09Exclude', exclude);
     back();
     toast({ title: '프로필을 저장했어요', sub: '바뀐 정보로 추천을 다시 맞춰요', icon: 'check' });
@@ -196,8 +284,8 @@ export default function ProfileScreen() {
       </FormSection>
 
       <FormSection title="예산">
-        <BudgetSlider {...BUDGET_SLIDERS.month} value={profile.monthBudget} onChange={(monthBudget) => patch({ monthBudget })} />
-        <BudgetSlider {...BUDGET_SLIDERS.once} value={profile.onceBudget} onChange={(onceBudget) => patch({ onceBudget })} />
+        <BudgetSlider {...BUDGET_SLIDERS.month} value={profile.monthBudget} onChange={(monthBudget) => changeBudget({ monthBudget })} />
+        <BudgetSlider {...BUDGET_SLIDERS.once} value={profile.onceBudget} onChange={(onceBudget) => changeBudget({ onceBudget })} />
       </FormSection>
 
       <FormSection title="시간">
