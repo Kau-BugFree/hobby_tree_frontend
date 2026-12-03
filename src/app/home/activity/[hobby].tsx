@@ -3,12 +3,14 @@
  * - 서브 컴포넌트: StepList(할 일 토글 ×3), TimerCard(일시정지/재생), AskCoachButton, DoneButton
  */
 import { useLocalSearchParams } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppText, Screen, TagRow, TopBar } from '../../../components';
-import { AskCoachButton, DoneButton, StepList, TimerCard } from '../../../components/activity/ActivityParts';
+import { AskCoachButton, DoneButton, StepList, TimerCard, TimerSnapshot } from '../../../components/activity/ActivityParts';
 import { ACTIVITIES, treeByHobby } from '../../../data/hobbies';
+import { readTimerMemo, TimerMemo, writeTimerMemo } from '../../../lib/activityTimer';
+import { logEvent } from '../../../lib/eventLog';
 import { go } from '../../../lib/nav';
 import { useSession } from '../../../lib/session';
 import { ServerActivityRun } from '../../../components/server/ServerActivityRun';
@@ -35,9 +37,28 @@ function ActivityScreen() {
   const tree = treeByHobby(hobby);
   const a = ACTIVITIES[tree.currentActivityId];
   const [done, setDone] = useState<boolean[]>([true, false, false]);
+  // 서버 기록이 없는 목업 화면도 나갔다 와서 이어서 세도록 기기에 기억 (멈춘 상태 포함)
+  const timerKey = `mock:${tree.hobby}`;
+  const [memo, setMemo] = useState<TimerMemo | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    readTimerMemo(timerKey).then((m) => alive && setMemo(m));
+    return () => {
+      alive = false;
+    };
+  }, [timerKey]);
+  const onTimer = useCallback(
+    (snap: TimerSnapshot) => writeTimerMemo(timerKey, { seconds: snap.seconds, paused: !snap.running }),
+    [timerKey],
+  );
 
   // Figma: 독서(H-07-4)는 기록 시트(H-04), 나머지(H-07-1~3)는 기록 완료(OV-10)로 이어진다.
-  const onFinish = () => (tree.hobby === '독서' ? go(`/home/record?hobby=${tree.hobby}`) : go('/home/record-done'));
+  // 독서는 기록 시트(record.tsx)에서 완료 내역을 남기고, 나머지는 여기서 남긴다 (12/1 회의: 알림 탭 내역)
+  const onFinish = () => {
+    if (tree.hobby === '독서') return go(`/home/record?hobby=${tree.hobby}`);
+    logEvent({ type: 'ACTIVITY_DONE', title: `${a.title} · 활동 완료`, sub: `${tree.name} 나무`, href: '/home' });
+    go('/home/record-done');
+  };
 
   return (
     <Screen
@@ -54,7 +75,15 @@ function ActivityScreen() {
         </AppText>
       </View>
       <StepList steps={a.steps} done={done} onToggle={(i) => setDone((d) => d.map((v, j) => (j === i ? !v : v)))} />
-      <TimerCard initial={a.timer} label={`하는 중 · 할 일 ${a.steps.length}개 중 ${done.filter(Boolean).length}개 완료`} />
+      {memo === undefined ? null : (
+        <TimerCard
+          initial={a.timer}
+          startSeconds={memo?.seconds}
+          startPaused={memo?.paused}
+          onSnapshot={onTimer}
+          label={`하는 중 · 할 일 ${a.steps.length}개 중 ${done.filter(Boolean).length}개 완료`}
+        />
+      )}
       <AskCoachButton />
     </Screen>
   );

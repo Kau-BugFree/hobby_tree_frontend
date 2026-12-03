@@ -5,6 +5,9 @@
  * 로그인 상태:
  *   - API-44 알림 목록(최신순 · 안 읽은 수) · 누르면 API-45 읽음 처리 후 대상 화면으로
  * 체험 모드: MOCK_DATA(NOTICES)
+ * 12/1 회의: 예약 완료·활동 시작·활동 완료 내역도 보이게
+ *   - 서버 알림에는 이 종류가 없어서 기기에 쌓은 기록(lib/eventLog)을 서버 알림과 시간순으로 섞어 보여 준다
+ *   - 체험 모드는 기기 기록을 맨 위에, 그 아래 MOCK_DATA
  */
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
@@ -16,6 +19,7 @@ import { hobbyKeyOf } from '../../api/mappers';
 import type { AppNotification } from '../../api/types';
 import { AppText, Button, Card, IconSlot, IconTile, Screen, TopBar, Touchable } from '../../components';
 import { NOTICES, NoticeItem } from '../../data/hobbies';
+import { AppEvent, EVENT_ICON, eventTimeLabel, useEventLog } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
 import { go, reset } from '../../lib/nav';
 import { useSession } from '../../lib/session';
@@ -50,9 +54,24 @@ function NoticeRow({ item, unread, onPress }: { item: NoticeItem; unread?: boole
   );
 }
 
+/** 기기에 쌓은 이벤트 한 줄 (예약 완료·활동 시작·활동 완료) */
+function EventRow({ e }: { e: AppEvent }) {
+  return (
+    <NoticeRow
+      item={{ id: e.id, title: e.title, sub: [e.sub, eventTimeLabel(e.at)].filter(Boolean).join(' · '), icon: EVENT_ICON[e.type] ?? 'bell', href: e.href }}
+    />
+  );
+}
+
+const timeOf = (iso?: string | null) => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
+
 export default function NotificationsScreen() {
   const { signedIn } = useSession();
   const { trees } = useForest();
+  const events = useEventLog();
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [unreadCount, setUnread] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -126,23 +145,43 @@ export default function NotificationsScreen() {
               {error}
             </AppText>
           ) : null}
-          {items?.length === 0 ? (
+          {items?.length === 0 && events.length === 0 ? (
             <AppText variant="callout14Regular" color="textMuted">
               아직 받은 알림이 없어요
             </AppText>
           ) : null}
-          {(items ?? []).map((n) => (
-            <NoticeRow
-              key={n.notificationId}
-              unread={!n.isRead}
-              item={{ id: String(n.notificationId), title: n.title, sub: n.body ?? (n.createdAt ?? '').slice(0, 10), icon: ICON_OF[n.type] ?? 'bell' }}
-              onPress={() => open(n)}
-            />
-          ))}
+          {/* 서버 알림 + 기기 이벤트를 최신순으로 섞는다 */}
+          {[
+            ...(items ?? []).map((n) => ({ at: timeOf(n.createdAt), key: `n-${n.notificationId}`, n, e: null as AppEvent | null })),
+            ...events.map((e) => ({ at: e.at, key: `e-${e.id}`, n: null as AppNotification | null, e })),
+          ]
+            .sort((x, y) => y.at - x.at)
+            .map(({ key, n, e }) =>
+              n ? (
+                <NoticeRow
+                  key={key}
+                  unread={!n.isRead}
+                  item={{ id: String(n.notificationId), title: n.title, sub: n.body ?? (n.createdAt ?? '').slice(0, 10), icon: ICON_OF[n.type] ?? 'bell' }}
+                  onPress={() => open(n)}
+                />
+              ) : e ? (
+                <EventRow key={key} e={e} />
+              ) : null,
+            )}
           {hasNext ? <Button label="더 보기" variant="outline" onPress={() => load(cursor)} /> : null}
         </>
       ) : (
         <>
+          {events.length ? (
+            <>
+              <AppText variant="caption12Bold" color="textMuted">
+                내 활동 내역
+              </AppText>
+              {events.map((e) => (
+                <EventRow key={e.id} e={e} />
+              ))}
+            </>
+          ) : null}
           <AppText variant="caption12Bold" color="textMuted">
             오늘
           </AppText>

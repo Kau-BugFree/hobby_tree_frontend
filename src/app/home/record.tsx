@@ -12,6 +12,7 @@ import { ApiError } from '../../api/client';
 import { completeActivityRecord, getActivityRecord } from '../../api/endpoints';
 import type { CompleteRecordRequest } from '../../api/types';
 import { useToast } from '../../components';
+import { logEvent } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
 import { StyleSheet, View } from 'react-native';
 
@@ -41,8 +42,20 @@ export default function RecordSheet() {
   const [level, setLevel] = useState<(typeof LEVEL)[number]>('적당해요');
   const [busy, setBusy] = useState(false);
 
+  /** 12/1 회의: 알림 탭에 활동 완료(기록) 내역을 남긴다 */
+  const logDone = (grewTo?: number | null) =>
+    logEvent({
+      type: 'ACTIVITY_DONE',
+      title: `${a.title} · ${did === '못 했어요' ? '기록 완료' : '활동 완료'}`,
+      sub: grewTo != null ? `${did} · 나무가 ${grewTo}단계로 자랐어요` : did,
+      href: '/home',
+    });
+
   const onRecord = async () => {
-    if (!recordId) return swap('/home/growth');
+    if (!recordId) {
+      logDone();
+      return swap('/home/growth');
+    }
     const expectedVersion = Number(p.version) || 0;
     const feedback = { satisfactionScore: Number(fun), perceivedDifficulty: LEVEL_TO_SERVER[level] };
     const body: CompleteRecordRequest =
@@ -62,6 +75,7 @@ export default function RecordSheet() {
       }
       reload();
       const g = res.growth;
+      logDone(g?.stageChanged ? g.currentStageNumber : null);
       if (g?.stageChanged) {
         // 실제로 오른 단계를 성장 화면에 넘긴다 (이전 → 새 단계, 최고 단계 여부)
         const uh = res.userHobbyId ?? p.userHobbyId ?? '';

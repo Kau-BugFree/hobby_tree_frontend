@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 
 import { go } from '../../lib/nav';
 import { COLORS } from '../../theme';
@@ -45,11 +45,43 @@ const parseTimer = (t: string) => {
 };
 const fmt = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 
-/** Figma "Timer" 카드 + 일시정지/재생 토글 */
-export function TimerCard({ initial, label }: { initial: string; label: string }) {
-  const [sec, setSec] = useState(parseTimer(initial));
-  const [running, setRunning] = useState(true);
+/** 타이머의 지금 상태 (몇 초째인지 · 돌아가는 중인지) */
+export interface TimerSnapshot {
+  seconds: number;
+  running: boolean;
+}
+/** toggle: 일시정지/다시 시작을 누름 · leave: 화면을 나감 · background: 앱이 뒤로 감 */
+export type TimerSnapshotReason = 'toggle' | 'leave' | 'background';
+
+export interface TimerCardProps {
+  label: string;
+  /** "mm:ss" 시작 값 (목업 화면용) */
+  initial?: string;
+  /** 이어서 셀 시작 초 (서버 elapsedSeconds·기기에 저장한 값) — 있으면 initial보다 우선 */
+  startSeconds?: number;
+  /** 멈춘 상태로 시작 (나가기 전에 일시정지해 둔 경우) */
+  startPaused?: boolean;
+  /** 화면이 지금 시간을 읽어 갈 수 있게 매초 채워 준다 (저장할 때 사용) */
+  snapshotRef?: React.MutableRefObject<TimerSnapshot>;
+  /** 일시정지·다시 시작·화면 나가기·앱 백그라운드 때 지금 상태를 알려 준다 → 저장은 화면이 맡는다 */
+  onSnapshot?: (snap: TimerSnapshot, reason: TimerSnapshotReason) => void;
+}
+
+/** Figma "Timer" 카드 + 일시정지/재생 토글 · 12/1 회의: 멈춘 상태와 경과 시간을 나갔다 와도 이어서 */
+export function TimerCard({ initial = '00:00', label, startSeconds, startPaused, snapshotRef, onSnapshot }: TimerCardProps) {
+  const [sec, setSec] = useState(() => startSeconds ?? parseTimer(initial));
+  const [running, setRunning] = useState(!startPaused);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const live = useRef<TimerSnapshot>({ seconds: sec, running });
+  const report = useRef(onSnapshot);
+  useEffect(() => {
+    live.current = { seconds: sec, running };
+    if (snapshotRef) snapshotRef.current = live.current;
+  }, [sec, running, snapshotRef]);
+  useEffect(() => {
+    report.current = onSnapshot;
+  }, [onSnapshot]);
+
   useEffect(() => {
     if (!running) return undefined;
     timer.current = setInterval(() => setSec((s) => s + 1), 1000);
@@ -57,6 +89,24 @@ export function TimerCard({ initial, label }: { initial: string; label: string }
       if (timer.current) clearInterval(timer.current);
     };
   }, [running]);
+
+  // 앱이 뒤로 가거나 화면을 나갈 때 마지막 시간을 넘겨 준다
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') report.current?.(live.current, 'background');
+    });
+    return () => {
+      sub.remove();
+      report.current?.(live.current, 'leave');
+    };
+  }, []);
+
+  const toggle = () => {
+    const next = { seconds: sec, running: !running };
+    setRunning(next.running);
+    report.current?.(next, 'toggle');
+  };
+
   return (
     <View style={styles.timer}>
       <IconSlot name="hourglass" size={22} color="paletteKhaki" />
@@ -70,7 +120,7 @@ export function TimerCard({ initial, label }: { initial: string; label: string }
       </View>
       <Touchable
         accessibilityLabel={running ? '일시정지' : '다시 시작'}
-        onPress={() => setRunning((r) => !r)}
+        onPress={toggle}
         style={styles.pause}
       >
         <IconSlot name={running ? 'pause' : 'play'} size={18} color="textOnDark" />
