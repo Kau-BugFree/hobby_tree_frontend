@@ -78,12 +78,12 @@ export function RoadmapRow({ tree, onPress }: { tree: TreeData; onPress: () => v
 
 export function EmptySlotRow({ left, onPress }: { left: number; onPress: () => void }) {
   return (
-    <Touchable accessibilityLabel={`새 나무 심기, ${left}자리 남음`} onPress={onPress} style={styles.empty}>
+    <Touchable accessibilityLabel={`새 나무 심기, ${left}그루 남음`} onPress={onPress} style={styles.empty}>
       <View style={styles.plus}>
         <IconSlot name="plus" size={20} color="brandPrimary" />
       </View>
       <AppText variant="callout14Bold" color="brandPrimary">
-        {`새 나무 심기 · ${left}자리 남음`}
+        {`새 나무 심기 · ${left}그루 남음`}
       </AppText>
     </Touchable>
   );
