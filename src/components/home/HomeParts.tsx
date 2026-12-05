@@ -180,7 +180,10 @@ export function CurrentActivityCard({ tree }: { tree: TreeData }) {
 
 function RecoItem({ reco, index, tree }: { reco: StageRecommendation; index: number; tree: TreeData }) {
   const sv = tree.server;
-  const href = sv
+  // 서버 활동 ID가 있으면 활동 상세로 바로, 없으면 단계 활동 목록으로
+  const href = sv && reco.activityId
+    ? `/experience/detail?activityId=${reco.activityId}&userHobbyId=${sv.userHobbyId}`
+    : sv
     ? `/experience/stage?hobby=${encodeURIComponent(tree.hobby)}&hobbyId=${sv.hobbyId}&userHobbyId=${sv.userHobbyId}${sv.currentStageId ? `&stageId=${sv.currentStageId}` : ''}&stage=${reco.stage}`
     : `/experience/stage?hobby=${tree.hobby}&stage=${reco.stage}`;
   return (
@@ -190,10 +193,12 @@ function RecoItem({ reco, index, tree }: { reco: StageRecommendation; index: num
       style={[styles.reco, { backgroundColor: index === 0 ? COLORS.bgKhaki : COLORS.bgSunken }]}
     >
       <View style={styles.rowGap5}>
-        <Tag label={`${reco.stage}단계`} tone={reco.tone} />
-        <AppText variant="micro11Bold" color="textMuted">
-          {`${reco.minutes}분`}
-        </AppText>
+        <Tag label={reco.ai ? 'AI 추천' : `${reco.stage}단계`} tone={reco.tone} />
+        {reco.minutes ? (
+          <AppText variant="micro11Bold" color="textMuted">
+            {`${reco.minutes}분`}
+          </AppText>
+        ) : null}
       </View>
       <AppText variant="caption12Bold" color="textPrimary" numberOfLines={2}>
         {reco.title}
@@ -202,7 +207,16 @@ function RecoItem({ reco, index, tree }: { reco: StageRecommendation; index: num
   );
 }
 
-/** Figma "Stage recommendations" 카드 (단계별 추천 활동 2개) */
+/** 추천 활동이 없을 때 안내 (다음 활동 추천 status별) */
+const RECO_EMPTY: Record<string, string> = {
+  RESUME: '진행 중인 활동을 먼저 마쳐 주세요',
+  INACTIVE: '쉬는 중인 나무예요',
+  NO_CANDIDATES: '지금 추천할 활동이 없어요',
+  AI_UNAVAILABLE: '지금은 추천을 불러올 수 없어요',
+  NONE: '이 단계 활동이 아직 없어요',
+};
+
+/** Figma "Stage recommendations" 카드 (다음 활동 추천 2개 — AI 추천 우선) */
 export function StageRecoCard({ tree }: { tree: TreeData }) {
   return (
     <View style={[styles.bento, styles.recoCard]}>
@@ -217,7 +231,12 @@ export function StageRecoCard({ tree }: { tree: TreeData }) {
       ))}
       {tree.server && tree.recommendations.length === 0 ? (
         <AppText variant="caption12Medium" color="textMuted">
-          이 단계 활동이 아직 없어요
+          {RECO_EMPTY[tree.server.nextStatus ?? 'NONE'] ?? RECO_EMPTY.NONE}
+        </AppText>
+      ) : null}
+      {tree.server?.nextStatus === 'AI_UNAVAILABLE' && tree.recommendations.length ? (
+        <AppText variant="micro11Bold" color="textMuted">
+          AI 추천을 잠시 쓸 수 없어 단계 활동을 보여 드려요
         </AppText>
       ) : null}
     </View>

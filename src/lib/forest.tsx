@@ -10,7 +10,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { ApiError } from '../api/client';
 import * as API from '../api/endpoints';
 import { hobbyKeyOf, hobbyLabel } from '../api/mappers';
-import type { Roadmap, TreeStatus, UserHobbyDetail, UserHobbySummary } from '../api/types';
+import type { NextActivityItem, NextActivityStatus, Roadmap, TreeStatus, UserHobbyDetail, UserHobbySummary } from '../api/types';
 import type { TreeStageNo } from '../components/Graphics';
 import { MAX_TREE_SLOTS, TreeData, TREES } from '../data/hobbies';
 import { useSession } from './session';
@@ -32,11 +32,15 @@ export interface ServerTreeInfo {
   /** 현재 단계 stageId (API-22) — 단계별 활동(API-24) 조회용 */
   currentStageId?: number | null;
   roadmap?: Roadmap | null;
+  /** 다음 활동 추천 상태 (null = API 미배포·실패로 단계 활동 목록을 대신 씀) */
+  nextStatus?: NextActivityStatus | null;
 }
 
 const toStageNo = (n: number): TreeStageNo => Math.max(0, Math.min(5, Math.round(n))) as TreeStageNo;
 
-function toTree(s: UserHobbySummary, d?: UserHobbyDetail | null, roadmap?: Roadmap | null, reco: { title: string; stage: number; minutes: number }[] = []): TreeData {
+type RecoSeed = { title: string; stage: number; minutes: number; activityId?: number; ai?: boolean };
+
+function toTree(s: UserHobbySummary, d?: UserHobbyDetail | null, roadmap?: Roadmap | null, reco: RecoSeed[] = [], nextStatus: NextActivityStatus | null = null): TreeData {
   const detail = d ?? s;
   const stageNumber = detail.currentStageNumber ?? 1;
   const stage = toStageNo(stageNumber);
@@ -58,7 +62,7 @@ function toTree(s: UserHobbySummary, d?: UserHobbyDetail | null, roadmap?: Roadm
     stageTitle: `${stageNumber}단계${stageName ? ` · ${stageName}` : ''}`,
     currentActivityId: '',
     progress: (cur?.progressPercent ?? 0) / 100,
-    recommendations: reco.map((r, i) => ({ title: r.title, stage: toStageNo(r.stage), minutes: r.minutes, tone: i === 0 ? 'green' : 'water' })),
+    recommendations: reco.map((r, i) => ({ title: r.title, stage: toStageNo(r.stage), minutes: r.minutes, tone: i === 0 ? 'green' : 'water', activityId: r.activityId, ai: r.ai })),
     server: {
       userHobbyId: s.userHobbyId,
       hobbyId: s.hobbyId,
@@ -73,19 +77,37 @@ function toTree(s: UserHobbySummary, d?: UserHobbyDetail | null, roadmap?: Roadm
       current: cur,
       currentStageId: currentStage?.stageId ?? null,
       roadmap: roadmap ?? null,
+      nextStatus,
     },
   };
 }
 
-/** 나무 하나의 상세·로드맵·현재 단계 활동을 함께 받는다 (일부 실패해도 목록 정보로 보여 준다) */
+/**
+ * 나무 하나의 상세·로드맵·추천 활동을 함께 받는다 (일부 실패해도 목록 정보로 보여 준다)
+ * 추천 활동 (12/3): 다음 활동 추천 API 우선
+ *   RECOMMENDED → AI 추천(최대 2개), 모자라면 selfGuided로 채움 · AI_UNAVAILABLE → selfGuided 앞 2개
+ *   RESUME·INACTIVE·NO_CANDIDATES(지원 중단 취미 포함) → 추천 없음 (카드에 상태 안내)
+ *   API 자체가 실패(미배포 등)하면 예전처럼 현재 단계 활동 목록(API-24) 앞 2개
+ */
 async function loadTree(s: UserHobbySummary): Promise<TreeData> {
-  const [d, roadmap] = await Promise.all([API.getTree(s.userHobbyId).catch(() => null), API.getRoadmap(s.userHobbyId).catch(() => null)]);
+  const [d, roadmap, next] = await Promise.all([
+    API.getTree(s.userHobbyId).catch(() => null),
+    API.getRoadmap(s.userHobbyId).catch(() => null),
+    API.getNextActivities(s.userHobbyId).catch(() => null),
+  ]);
   const stageNumber = d?.currentStageNumber ?? s.currentStageNumber;
+  const toSeed = (a: NextActivityItem, ai: boolean): RecoSeed => ({ title: a.title, stage: a.stageNumber, minutes: a.durationMinutes ?? 0, activityId: a.activityId, ai });
+  if (next) {
+    const ai = (next.recommended ?? []).map((a) => toSeed(a, true));
+    const rest = (next.selfGuided ?? []).map((a) => toSeed(a, false));
+    const reco = next.status === 'RECOMMENDED' || next.status === 'AI_UNAVAILABLE' ? [...ai, ...rest].slice(0, 2) : [];
+    return toTree(s, d, roadmap, reco, next.status);
+  }
   const stageId = (roadmap?.stages?.find((x) => x.state === 'CURRENT') ?? roadmap?.stages?.find((x) => x.stageNumber === stageNumber))?.stageId;
-  let reco: { title: string; stage: number; minutes: number }[] = [];
+  let reco: RecoSeed[] = [];
   if (stageId) {
     const acts = await API.listStageActivities(stageId, null, 2).catch(() => null);
-    reco = (acts?.items ?? []).slice(0, 2).map((a) => ({ title: a.title, stage: stageNumber, minutes: a.durationMinutes ?? 0 }));
+    reco = (acts?.items ?? []).slice(0, 2).map((a) => ({ title: a.title, stage: stageNumber, minutes: a.durationMinutes ?? 0, activityId: a.activityId }));
   }
   return toTree(s, d, roadmap, reco);
 }

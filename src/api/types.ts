@@ -982,3 +982,23 @@ export interface ItemRecResponse {
   affiliateDisclosure?: string;
   notices?: string[];
 }
+
+/** 다음 활동 추천 (번호 없음) GET /user-hobbies/{userHobbyId}/next-activities
+ *  status: RECOMMENDED(AI 추천 최대 2개 + 나머지) · RESUME(진행 중 활동만) · NO_CANDIDATES(후보 없음, 지원 중단 취미 포함)
+ *          AI_UNAVAILABLE(AI 장애 — selfGuided에 후보 전체) · INACTIVE(쉬는 중·종료 나무)
+ *  stageNumber는 0~5 그대로 쓴다 (변환은 서버에서) */
+export type NextActivityStatus = 'RECOMMENDED' | 'RESUME' | 'NO_CANDIDATES' | 'AI_UNAVAILABLE' | 'INACTIVE';
+export interface NextActivityItem {
+  activityId: number;
+  stageId: number;
+  stageNumber: number;
+  title: string;
+  durationMinutes?: number | null;
+}
+export interface NextActivitiesResponse {
+  treeStatus: 'ACTIVE' | 'PAUSED' | 'ENDED';
+  status: NextActivityStatus;
+  recommended: NextActivityItem[];
+  resume: NextActivityItem | null;
+  selfGuided: NextActivityItem[];
+}

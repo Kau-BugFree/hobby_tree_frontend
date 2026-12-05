@@ -33,6 +33,10 @@ export interface StageRecommendation {
   stage: TreeStageNo;
   minutes: number;
   tone: TagTone;
+  /** 서버 활동 ID — 있으면 눌렀을 때 활동 상세로 바로 이동 */
+  activityId?: number;
+  /** AI가 고른 추천인지 (다음 활동 추천 recommended) */
+  ai?: boolean;
 }
 
 export interface TreeData {

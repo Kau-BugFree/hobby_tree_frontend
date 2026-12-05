@@ -1,5 +1,6 @@
 import { api, newIdempotencyKey } from './client';
 import type {
+  NextActivitiesResponse,
   CoachChatRequest,
   CoachChatResponse,
   CoachConversationList,
@@ -163,6 +164,9 @@ export const changeTreeStatus = (userHobbyId: number, status: TreeStatus) =>
   api.patch<TreeStatusResponse>(`/user-hobbies/${userHobbyId}/status`, { body: { status } });
 /** API-22 나무 성장 로드맵 */
 export const getRoadmap = (userHobbyId: number) => api.get<Roadmap>(`/user-hobbies/${userHobbyId}/roadmap`);
+/** 다음 활동 추천 (번호 없음) — AI 추천 + 자율 탐색 후보 */
+export const getNextActivities = (userHobbyId: number) =>
+  api.get<NextActivitiesResponse>(`/user-hobbies/${userHobbyId}/next-activities`);
 
 /* ── 활동 ── */
 /** API-23 취미별 단계 목록 */
