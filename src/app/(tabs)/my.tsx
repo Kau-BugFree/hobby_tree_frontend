@@ -28,6 +28,7 @@ import { NoticeToggleCard } from '../../components/my/NoticeToggleCard';
 import { useForest } from '../../lib/forest';
 import { PROFILE_STATS, profileTags } from '../../data/my';
 import { shortRegion, useAppState } from '../../lib/appState';
+import { budgetFromAnswers } from '../../lib/budget';
 import { go, reset } from '../../lib/nav';
 import { useSession } from '../../lib/session';
 import { errorMessage } from '../../api/client';
@@ -72,7 +73,10 @@ function ProfileCard() {
         <AppText variant="caption12Medium" color="textMuted">
           {`${state.profile.age} · ${shortRegion(state.region)}`}
         </AppText>
-        <TagRow tags={profileTags(state.profile, places).map((label) => ({ label, tone: 'khaki' as const }))} />
+        {/* 12/3: 온보딩에서 고른 예산(Q04·Q05)이 있으면 그 값으로 (#월 ○만 원) */}
+        <TagRow
+          tags={profileTags({ ...state.profile, ...budgetFromAnswers(state.answers, state.customAmount) }, places).map((label) => ({ label, tone: 'khaki' as const }))}
+        />
       </View>
       <View style={styles.edit}>
         <IconSlot name="edit" size={16} color="brandDeep" />
