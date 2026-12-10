@@ -3,6 +3,7 @@
  * - 헤더: 새 나무 + 채팅(준비 중 → T-03)
  * - 취미 필터 칩(단일 선택) → 대표 클래스 카드(FeaturedClassCard) + 근처 다른 활동(NearbyRow)
  * - 근처 활동: 준비 중 클래스 → T-06 상세, 공공 프로그램 → 외부 이동 안내(OV-02)
+ * - 커피는 보여 주지 않는다 (요리 · 악기 · 독서)
  */
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
@@ -112,6 +113,10 @@ function NearbyRow({ item }: { item: ClassItem }) {
   );
 }
 
+// 12/3: 함께 탭에서 커피 제외 (취미 칩·대표 클래스·근처 다른 활동 모두)
+const FILTERS = TOGETHER_FILTERS.filter((h) => h !== '커피');
+const SHOWN = CLASSES.filter((c) => c.hobby !== '커피');
+
 /** 로그인 상태면 서버판(API-35·38) */
 export default function TogetherRoute() {
   const { signedIn } = useSession();
@@ -120,9 +125,9 @@ export default function TogetherRoute() {
 
 function TogetherScreen() {
   const insets = useSafeAreaInsets();
-  const [hobby, setHobby] = useState<HobbyKey>('커피');
-  const featured = CLASSES.find((c) => c.hobby === hobby && c.kind === '원데이');
-  const nearby = CLASSES.filter((c) => c !== featured);
+  const [hobby, setHobby] = useState<HobbyKey>(FILTERS[0]);
+  const featured = SHOWN.find((c) => c.hobby === hobby && c.kind === '원데이');
+  const nearby = SHOWN.filter((c) => c !== featured);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -141,7 +146,7 @@ function TogetherScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.filters} accessibilityRole="radiogroup">
-          {TOGETHER_FILTERS.map((h) => (
+          {FILTERS.map((h) => (
             <Chip key={h} label={h} selected={hobby === h} onPress={() => setHobby(h)} />
           ))}
         </View>
