@@ -1,5 +1,5 @@
 /**
- * H-01 홈 · 나무 4그루 (가로 스크롤)
+ * H-01 홈 · 나무 가로 스크롤 (커피 나무는 빼고 보여 준다)
  * - 더미 제거: Status Bar, Home Indicator
  * - 서브 컴포넌트: HobbyPage(TreeCard + CurrentActivityCard + StageRecoCard) ×4 → 가로 FlatList(스냅)
  * - 작은 기기 대응으로 화면 전체는 세로 ScrollView, 탭바·FAB는 화면 위에 고정
@@ -25,7 +25,9 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { state } = useAppState();
   const [page, setPage] = useState(0);
-  const { trees: TREES, live, loading, error, maxTrees, reload } = useForest();
+  const { trees: allTrees, live, loading, error, maxTrees, reload } = useForest();
+  // 12/2: 홈 나무 목록에서 커피 나무 제외 (체험·MY 탭과 같은 기준 · 로그인 전후 모두)
+  const TREES = allTrees.filter((t) => t.hobby !== '커피');
   useFocusEffect(
     useCallback(() => {
       reload();
