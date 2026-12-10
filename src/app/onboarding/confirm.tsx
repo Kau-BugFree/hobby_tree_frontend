@@ -21,6 +21,8 @@ import { useToast } from '../../components';
 import { Button } from '../../components/Button';
 import { Touchable } from '../../components/Touchable';
 import { COLORS } from '../../theme';
+// 12/10 ‘제외할 재료 입력’ 고르면 입력칸
+import { HobbyCheckText } from '../../components/onboarding/HobbyCheckText';
 
 const STEP = {
   eyebrow: '추가 확인 · 고른 취미에 꼭 필요한 것만',
@@ -67,6 +69,7 @@ function HobbyCheckCard({ hobby }: { hobby: HobbyKey }) {
               value={state.hobbyChecks[key] ?? null}
               onChange={(v) => update({ hobbyChecks: { ...state.hobbyChecks, [key]: v } })}
             />
+            <HobbyCheckText checkKey={key} />
           </View>
         );
       })}
