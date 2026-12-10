@@ -1,6 +1,7 @@
 /**
  * 하비 코치 공통 서브 컴포넌트 (C-01 패널 · C-02 대화)
- * - CoachAvatar, MeBubble, CoachBubble(출처 + 관련 활동), TypingBubble, QuickPill
+ * - CoachAvatar, MeBubble, CoachBubble(관련 활동), TypingBubble, QuickPill
+ * - 12/1 회의: 말풍선 아래 ‘출처’ 줄은 뺐다
  */
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
@@ -31,6 +32,7 @@ export function MeBubble({ text }: { text: string }) {
 }
 
 export function CoachBubble({ message, tone = 'surface' }: { message: Pick<ChatMessage, 'text' | 'source' | 'linked'>; tone?: 'surface' | 'green' }) {
+  // 12/1 회의: 말풍선 아래 책 모양 ‘출처 · ○○’ 줄(예: 출처 · 된장찌개)은 눌러도 반응이 없어 보여 주지 않는다
   const { linked } = message;
   return (
     <View style={styles.coachCol}>
@@ -38,14 +40,6 @@ export function CoachBubble({ message, tone = 'surface' }: { message: Pick<ChatM
         <AppText variant="callout14Regular" color="textPrimary">
           {message.text}
         </AppText>
-        {message.source ? (
-          <View style={styles.source}>
-            <IconSlot name="book" size={13} color="brandPrimary" />
-            <AppText variant="micro11Bold" color="brandPrimary">
-              {`출처 · ${message.source}`}
-            </AppText>
-          </View>
-        ) : null}
       </View>
       {linked ? (
         <View style={styles.linked}>
@@ -141,7 +135,6 @@ const styles = StyleSheet.create({
   },
   coachSurface: { backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
   coachGreen: { backgroundColor: COLORS.bgGreenSoft },
-  source: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2, paddingLeft: 2 },
   linked: {
     flexDirection: 'row',
     alignItems: 'center',
