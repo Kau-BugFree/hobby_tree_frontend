@@ -17,9 +17,12 @@ import { treeByHobby } from '../../data/hobbies';
 import { DONE_DATES, doneIdsOf, PLANTED_INFO } from '../../data/my';
 import { go, reset } from '../../lib/nav';
 import { useSession } from '../../lib/session';
+import { growText, stageProgressText } from '../../lib/stageText';
 
 const STAGES: TreeStageNo[] = [0, 1, 2, 3, 4, 5];
 const NEXT_PREVIEW = 2;
+/** 한 단계에서 다음 단계로 자라는 데 필요한 활동 수 (서버 growthRule과 같은 3개) */
+const NEED_PER_STAGE = 3;
 
 /** 서버 나무(userHobbyId)면 서버판 로드맵 + 나무 관리 (API-20·21·22) */
 export default function RoadmapRoute() {
@@ -57,7 +60,8 @@ function RoadmapScreen() {
       stage: s,
       title: `${s}단계 ${STAGE_NAME[s]} · ${catalog.levels[s] ?? ''}${s === 5 ? ' → 세계수' : ''}`,
       state,
-      tag: `완료 ${done.length}/${cards.length}`,
+      // 12/3: 홈 나무 카드처럼 "0/3 완료" (지난 단계는 ‘완료’)
+      tag: state === 'done' ? '완료' : state === 'current' ? `${Math.min(stageDone, NEED_PER_STAGE)}/${NEED_PER_STAGE} 완료` : undefined,
       right: `활동 ${cards.length}개`,
       rows,
       rest: rest > 0 ? `${todo[NEXT_PREVIEW]?.title ?? ''} 외 ${rest - 1}개` : undefined,
@@ -72,7 +76,11 @@ function RoadmapScreen() {
         treeStage: tree.stage,
         plantedTag: planted ? `${planted.plantedAt} 심음 · ${planted.days}일째` : undefined,
         headline: `${tree.name} 나무 · ${tree.stage}단계 ${STAGE_NAME[tree.stage]}`,
-        sub: `${tree.stage}단계 완료 ${stageDone}개 · 전체 완료 ${doneIds.length}개`,
+        // 12/3: 홈 나무 카드와 같은 표기 ("새싹 단계 0/3 완료" + "3개 더 하면 묘목으로 성장해요!")
+        sub:
+          tree.stage >= 5
+            ? `최고 단계예요 · 전체 완료 ${doneIds.length}개`
+            : `${stageProgressText(tree.stage, stageDone, NEED_PER_STAGE)}\n${growText(tree.stage, Math.max(0, NEED_PER_STAGE - stageDone))}`,
         sectionRight: `${tree.stage}/6 단계 완료`,
         nodes,
         after: afterCards.length
