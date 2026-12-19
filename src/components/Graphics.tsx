@@ -88,7 +88,7 @@ const CLASS_ID_ART: Record<string, string> = {
 };
 
 export function IllustrationSlot({ name, width, height, style }: { name: string; width: number | `${number}%`; height: number; style?: StyleProp<ViewStyle> }) {
-  // Figma에서 내보낸 일러스트가 있으면 그리고, 없으면 자리 표시(점선)
+  // Figma에서 내보낸 일러스트가 있으면 그리고, 없으면 빈 자리만 (12/14: 점선 자리 표시가 앱에 그대로 보여 제거)
   const xml = CLASS_ART[name] ?? CLASS_ART[CLASS_ID_ART[name] ?? ''];
   if (xml) {
     return (
@@ -110,5 +110,5 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: COLORS.borderStrong,
   },
-  illu: { borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: COLORS.borderStrong },
+  illu: { borderRadius: 12 },
 });

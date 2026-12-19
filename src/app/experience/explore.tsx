@@ -10,7 +10,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'reac
 
 import { errorMessage } from '../../api/client';
 import { listHobbies } from '../../api/endpoints';
-import { hobbyKeyOf } from '../../api/mappers';
+import { rememberHobbyCategory } from '../../lib/hobbyCategory';
+import { cleanDescription, hobbyKeyOf } from '../../api/mappers';
 import type { HobbyQuery, HobbySummary } from '../../api/types';
 import { Button, HobbyIcon } from '../../components';
 import { formatMinutes, formatWon, useAppState } from '../../lib/appState';
@@ -103,9 +104,9 @@ function ServerHobbyRow({ item }: { item: HobbySummary }) {
           {item.category?.name ? <Tag label={item.category.name} tone="khaki" /> : null}
           {item.isPlanted ? <Tag label="키우는 중" tone="green" /> : null}
         </View>
-        {item.description ? (
+        {cleanDescription(item.description) ? (
           <AppText variant="caption12Medium" color="textMuted" numberOfLines={2}>
-            {item.description}
+            {cleanDescription(item.description)}
           </AppText>
         ) : null}
         {meta ? (
@@ -144,6 +145,7 @@ function ServerExplore() {
       setError(null);
       try {
         const page = await listHobbies({ ...filters[filter]?.query, keyword: keyword || undefined, cursor: next, sort: 'NAME' });
+        (page.items ?? []).forEach((h) => rememberHobbyCategory(h.hobbyId, h.category?.categoryId));
         if (id !== reqId.current) return;
         setItems((cur) => (next ? [...cur, ...(page.items ?? [])] : page.items ?? []));
         setCursor(page.nextCursor ?? null);

@@ -11,7 +11,8 @@ import { ActivityDetailView } from '../activity/ActivityDetailView';
 
 import { ApiError, errorMessage } from '../../api/client';
 import { getActivity, getItemRecommendations, getSponsoredContent, saveActivity, unsaveActivity } from '../../api/endpoints';
-import { DIFFICULTY_LABEL, PLACE_LABEL } from '../../api/mappers';
+import { COOKING_CATEGORY_ID, getHobbyCategoryId } from '../../lib/hobbyCategory';
+import { cleanActivityText, DIFFICULTY_LABEL, PLACE_LABEL, stepLine } from '../../api/mappers';
 import type { ActivityDetail, ItemRecResponse, SponsoredContent } from '../../api/types';
 import { useAppState } from '../../lib/appState';
 import { formatWon } from '../../lib/appState';
@@ -29,6 +30,14 @@ import { TopBar } from '../TopBar';
 import { Touchable } from '../Touchable';
 
 /** ‘1만 원까지’ → 10000 · ‘직접 금액 입력’ → 입력값 (없으면 비교하지 않음) */
+/** 상품 가격 — 숫자 가격이 있으면 ‘12,900원’, 없으면 표시 가격에 ‘원’이 빠져 있을 때만 붙인다 */
+const priceText = (krw?: number | null, display?: string | null): string | undefined => {
+  if (krw != null) return formatWon(krw);
+  const d = (display ?? '').trim();
+  if (!d) return undefined;
+  return /원\s*$/.test(d) || !/\d/.test(d) ? d : `${d}원`;
+};
+
 const budgetOf = (answer: unknown, custom: number) => {
   if (answer === '직접 금액 입력') return custom > 0 ? custom : null;
   const m = String(answer ?? '').match(/(\d+)만/);
@@ -41,10 +50,6 @@ const openExternal = (url?: string) => {
 };
 
 /** 서버 글자 값 정리 — null·undefined·'null' 글자·공백만 있는 값은 빈 값으로 */
-const clean = (v?: string | null) => {
-  const t = (v ?? '').trim();
-  return t && t.toLowerCase() !== 'null' ? t : '';
-};
 
 export function ServerActivity({ activityId, userHobbyId }: { activityId: number; userHobbyId?: number }) {
   const toast = useToast();
@@ -53,6 +58,8 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
   const [ads, setAds] = useState<SponsoredContent[]>([]);
   /** API-51 준비물 상품 추천 (AI 연동이 꺼져 있으면 ITEMREC503_1 → 조용히 숨김) */
   const [items, setItems] = useState<ItemRecResponse | null>(null);
+  /** 12/15: 요리 활동인데 준비물 추천이 안 보일 때 이유를 화면에 남긴다 (조용히 숨기면 원인을 알 수 없었다) */
+  const [itemsNote, setItemsNote] = useState<string | null>(null);
   const { state } = useAppState();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,18 +73,45 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
       // 준비물별 상품 1개씩 · 예산은 첫 활동 예산(Q04)과 비교만 (가격 필터 아님)
       const budget = budgetOf(state.answers.q04, state.customAmount.q04);
       const mats = (detail.materials ?? []).filter((m) => m.materialId).slice(0, 20);
-      if (detail.contentVersion != null && mats.length) {
+      // 준비물 상품 추천은 요리(categoryId 1) 활동만 — 악기·독서는 호출하지 않고 영역을 숨긴다
+      const categoryId = await getHobbyCategoryId(detail.hobbyId);
+      // 카테고리 ID를 못 받았으면 내 나무의 취미 이름으로 한 번 더 확인
+      const byName = trees.find((t) => t.server?.hobbyId === detail.hobbyId)?.hobby === '요리';
+      const cooking = categoryId === COOKING_CATEGORY_ID || (categoryId == null && byName);
+      const failNote = (e: unknown) =>
+        setItemsNote(
+          e instanceof ApiError && e.code === 'ITEMREC503_1'
+            ? '준비물 상품 추천이 잠시 쉬고 있어요 (ITEMREC503_1)'
+            : `준비물 상품 추천을 불러오지 못했어요${e instanceof ApiError ? ` (${e.code})` : ''}`,
+        );
+      const onItems = (r: ItemRecResponse) => {
+        setItems(r);
+        const n = (r.materialResults ?? []).reduce((k, m) => k + (m.products?.length ?? 0), 0);
+        setItemsNote(n ? null : r.status === 'NO_MATERIALS' ? '이 활동은 추천할 준비물이 없어요' : '준비물에 맞는 상품을 찾지 못했어요');
+      };
+      setItemsNote(null);
+      if (!cooking) setItems(null);
+      else if (detail.contentVersion == null || !mats.length) {
+        setItems(null);
+        setItemsNote(mats.length ? '활동 버전 정보가 없어 준비물 추천을 부르지 못했어요' : '이 활동은 준비물 정보(materialId)가 없어 상품 추천을 할 수 없어요');
+      } else {
         getItemRecommendations(activityId, {
           activityContentVersion: detail.contentVersion,
           materialSelections: mats.map((m) => ({ materialId: m.materialId!, ...(budget ? { budgetKrw: budget } : {}) })),
           maxProductsPerMaterial: 1,
         })
-          .then(setItems)
+          .then(onItems)
           .catch(async (e) => {
             // 활동 내용이 바뀜(ITEMREC409_1) → API-25를 다시 읽어 새 contentVersion으로 한 번만 다시
-            if (!(e instanceof ApiError) || e.code !== 'ITEMREC409_1') return setItems(null);
+            if (!(e instanceof ApiError) || e.code !== 'ITEMREC409_1') {
+              setItems(null);
+              return failNote(e);
+            }
             const fresh = await getActivity(activityId).catch(() => null);
-            if (!fresh?.contentVersion) return setItems(null);
+            if (!fresh?.contentVersion) {
+              setItems(null);
+              return failNote(e);
+            }
             setA(fresh);
             const freshMats = (fresh.materials ?? []).filter((m) => m.materialId).slice(0, 20);
             getItemRecommendations(activityId, {
@@ -85,13 +119,17 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
               materialSelections: freshMats.map((m) => ({ materialId: m.materialId!, ...(budget ? { budgetKrw: budget } : {}) })),
               maxProductsPerMaterial: 1,
             })
-              .then(setItems)
-              .catch(() => setItems(null));
+              .then(onItems)
+              .catch((e2) => {
+                setItems(null);
+                failNote(e2);
+              });
           });
       }
     } catch (e) {
       setError(errorMessage(e));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activityId]);
 
   useEffect(() => {
@@ -160,14 +198,15 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
         title: a.title,
         group: a.difficulty ? DIFFICULTY_LABEL[a.difficulty] : a.stageNumber ? `${a.stageNumber}단계` : '활동',
         minutes: a.durationMinutes,
-        goal: a.description,
+        goal: cleanActivityText(a.description),
         hobbyLine: [tree?.name, a.stageNumber ? `${a.stageNumber}단계${stageName ? ` ${stageName}` : ''}` : null, a.indoorOutdoor ? PLACE_LABEL[a.indoorOutdoor] : null, a.estimatedCost != null ? (a.estimatedCost ? formatWon(a.estimatedCost) : '0원') : null]
           .filter(Boolean)
           .join(' · '),
         materials: (a.materials ?? []).map((m) => `${m.name}${m.quantity ? ` · ${m.quantity}` : ''}${m.isRequired === false ? ' (선택)' : ''}`),
         // 서버 활동 데이터에 제목이 비어 있는 단계가 있어 'null — 설명'으로 보이던 문제 → 빈 값·'null' 글자는 빼고 이어 붙인다
-        steps: steps.map((st) => [st.title, st.description].map(clean).filter(Boolean).join(' — ')).filter(Boolean),
+        steps: steps.map((st) => stepLine(st.title, st.description)).filter(Boolean),
         cautions: a.cautions,
+        itemsNote: itemsNote ?? undefined,
         adsNote: items?.affiliateDisclosure ? [items.affiliateDisclosure, ...(items.notices ?? [])].join(' ') : undefined,
         ads: [
           ...(items?.materialResults ?? []).flatMap((r) =>
@@ -177,7 +216,11 @@ export function ServerActivity({ activityId, userHobbyId }: { activityId: number
               title: p.title,
               seller: `${r.material.name} · ${p.merchantName ?? '제휴 판매처'}`,
               fit: p.budgetComparison?.message ?? undefined,
-              price: p.displayPrice ?? undefined,
+              price: priceText(p.priceKrw, p.displayPrice),
+              // 예산 비교: 예산보다 비싸면 빨강, 예산 안이면 초록 (가격 미상·예산 미설정은 기본색)
+              budget: p.budgetComparison?.status === 'OVER_BUDGET' ? ('over' as const) : p.budgetComparison?.status === 'WITHIN_BUDGET' ? ('within' as const) : undefined,
+              // 상품 이미지 (여러 쇼핑몰 https 주소 · 실패하면 기본 아이콘)
+              imageUrl: p.imageUrl ?? undefined,
               label: '제휴',
               onPress: () => go(`/overlay/external?title=${encodeURIComponent(p.merchantName ?? '판매처')}&url=${encodeURIComponent(p.purchaseUrl)}`),
             })),

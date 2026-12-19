@@ -4,11 +4,12 @@
  * - BulletCard(준비물) · NumberedSteps(이렇게 해요) · 완료 기준/가볍게 하려면 · AdRow(장비·장소 광고)
  */
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 
 import { COLORS } from '../../theme';
 import { AppText } from '../AppText';
 import { Card, InfoNote } from '../Blocks';
+import { ExpandableText } from './ExpandableText';
 import { Button } from '../Button';
 import { IconTile } from '../Graphics';
 import { IconSlot } from '../IconSlot';
@@ -26,6 +27,10 @@ export interface AdView {
   price?: string;
   /** 광고 표시 (기본 AD) */
   label?: string;
+  /** 상품 이미지 주소 — 없거나 불러오지 못하면 기본 아이콘 */
+  imageUrl?: string;
+  /** 예산 비교: over = 예산 초과(빨강) · within = 예산 안(초록) */
+  budget?: 'over' | 'within';
   onPress: () => void;
 }
 
@@ -45,6 +50,8 @@ export interface ActivityDetailModel {
   ads: AdView[];
   /** 광고 영역 아래 고지 (API-51 affiliateDisclosure·notices) — 없으면 기본 문구 */
   adsNote?: string;
+  /** 준비물 상품 추천이 안 나올 때 이유 (요리 활동만) */
+  itemsNote?: string;
   startLabel: string;
   onStart: () => void;
   onMore: () => void;
@@ -95,11 +102,23 @@ function NumberedSteps({ steps }: { steps: string[] }) {
 }
 
 function AdRow({ ad }: { ad: AdView }) {
+  const [imgFailed, setImgFailed] = React.useState(false);
+  const showImg = !!ad.imageUrl && !imgFailed;
   return (
     <Touchable accessibilityLabel={`광고, ${ad.title}${ad.price ? `, ${ad.price}` : ''}`} onPress={ad.onPress} style={styles.ad}>
-      <IconTile size={68} radius={16} bg={ad.kind === 'place' ? 'bgGreenSoft' : 'bgKhaki'}>
-        <IconSlot name={ad.kind === 'place' ? 'store' : 'product'} size={ad.kind === 'place' ? 28 : 48} color="brandDeep" />
-      </IconTile>
+      {showImg ? (
+        <Image
+          source={{ uri: ad.imageUrl }}
+          style={styles.adImage}
+          resizeMode="cover"
+          onError={() => setImgFailed(true)}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <IconTile size={68} radius={16} bg={ad.kind === 'place' ? 'bgGreenSoft' : 'bgKhaki'}>
+          <IconSlot name={ad.kind === 'place' ? 'store' : 'product'} size={ad.kind === 'place' ? 28 : 48} color="brandDeep" />
+        </IconTile>
+      )}
       <View style={styles.flex}>
         <View style={styles.rowGap6}>
           <Tag label={ad.label ?? 'AD'} tone="ad" />
@@ -111,12 +130,12 @@ function AdRow({ ad }: { ad: AdView }) {
           {ad.title}
         </AppText>
         {ad.fit ? (
-          <AppText variant="micro11Bold" color="brandPrimary">
+          <AppText variant="micro11Bold" color={ad.budget === 'over' ? 'accentDanger' : 'brandPrimary'}>
             {ad.fit}
           </AppText>
         ) : null}
         {ad.price ? (
-          <AppText variant="body16Bold" color="brandDeep">
+          <AppText variant="body16Bold" color={ad.budget === 'over' ? 'accentDanger' : ad.budget === 'within' ? 'brandPrimary' : 'brandDeep'}>
             {ad.price}
           </AppText>
         ) : null}
@@ -139,11 +158,7 @@ export function ActivityDetailView({ m }: { m: ActivityDetailModel }) {
         <AppText variant="title22Bold" color="textPrimary">
           {m.title}
         </AppText>
-        {m.goal ? (
-          <AppText variant="callout14Regular" color="textBody">
-            {m.goal}
-          </AppText>
-        ) : null}
+        {m.goal ? <ExpandableText text={m.goal} /> : null}
         <AppText variant="micro11Bold" color="textMuted">
           {m.hobbyLine}
         </AppText>
@@ -181,6 +196,7 @@ export function ActivityDetailView({ m }: { m: ActivityDetailModel }) {
       {(m.cautions ?? []).map((c) => (
         <InfoNote key={c} text={c} />
       ))}
+      {m.itemsNote ? <InfoNote text={m.itemsNote} /> : null}
       {m.ads.length ? (
         <>
           <View style={styles.sectionHead}>
@@ -224,6 +240,7 @@ const styles = StyleSheet.create({
   num: { width: 24, height: 24, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgForest },
   check: { gap: 8, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 22, backgroundColor: COLORS.bgGreenSoft },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8 },
+  adImage: { width: 68, height: 68, borderRadius: 16, backgroundColor: COLORS.bgKhaki },
   ad: {
     flexDirection: 'row',
     alignItems: 'center',

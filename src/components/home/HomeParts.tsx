@@ -244,9 +244,9 @@ export function StageRecoCard({ tree }: { tree: TreeData }) {
 }
 
 /** 한 취미 페이지 (나무 카드 + 2열 bento) */
-export function HobbyPage({ tree }: { tree: TreeData }) {
+export function HobbyPage({ tree, width }: { tree: TreeData; width?: number }) {
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, width ? { width } : null]}>
       {tree.server ? (
         // 서버 나무: 나무 카드를 누르면 로드맵·나무 관리 (API-22·21)
         <Touchable

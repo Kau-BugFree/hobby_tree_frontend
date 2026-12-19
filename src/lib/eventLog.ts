@@ -7,7 +7,7 @@
 import * as FS from 'expo-file-system/legacy';
 import { useEffect, useState } from 'react';
 
-export type AppEventType = 'BOOKED' | 'BOOKING_CHANGED' | 'ACTIVITY_STARTED' | 'ACTIVITY_DONE';
+export type AppEventType = 'BOOKED' | 'BOOKING_CHANGED' | 'ACTIVITY_STARTED' | 'ACTIVITY_DONE' | 'TREE_GROWTH';
 
 export interface AppEvent {
   id: string;
@@ -25,6 +25,7 @@ export const EVENT_ICON: Record<AppEventType, string> = {
   BOOKING_CHANGED: 'calendar',
   ACTIVITY_STARTED: 'play',
   ACTIVITY_DONE: 'check-circle',
+  TREE_GROWTH: 'sprout',
 };
 
 const FILE = FS.documentDirectory ? `${FS.documentDirectory}event-log.json` : null;

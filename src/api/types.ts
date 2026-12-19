@@ -825,7 +825,8 @@ export interface LocationConsentResponse {
 }
 
 /* ───────── 알림 (API-44~47) ───────── */
-export type NotificationType = 'ACTIVITY_REMINDER' | 'TREE_GROWTH' | 'EXPERIENCE_OPEN' | 'ANNOUNCEMENT' | 'CHAT_LAUNCH';
+/** 12/11 백엔드 #470: ACTIVITY_COMPLETED(활동 완료)·TREE_GROWTH(나무 성장) 알림 생성 · 모르는 타입도 문자열로 받는다 */
+export type NotificationType = 'ACTIVITY_COMPLETED' | 'ACTIVITY_REMINDER' | 'TREE_GROWTH' | 'EXPERIENCE_OPEN' | 'ANNOUNCEMENT' | 'CHAT_LAUNCH';
 export interface AppNotification {
   notificationId: number;
   type: NotificationType | string;

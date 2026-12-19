@@ -25,6 +25,7 @@ import {
   useToast,
 } from '../../components';
 import { listHobbies } from '../../api/endpoints';
+import { rememberHobbyCategory } from '../../lib/hobbyCategory';
 import { criteriaLabel } from '../../api/mappers';
 import { PLANT_CANDIDATES } from '../../data/hobbies';
 import { useAppState } from '../../lib/appState';
@@ -79,6 +80,7 @@ async function loadServerCandidates(planted: number[]): Promise<Candidate[]> {
     });
   }
   const all = await listHobbies({ size: 50 }).catch(() => null);
+  (all?.items ?? []).forEach((h) => rememberHobbyCategory(h.hobbyId, h.category?.categoryId));
   for (const h of all?.items ?? []) {
     if (h.isPlanted || planted.includes(h.hobbyId) || out.some((c) => c.hobbyId === h.hobbyId)) continue;
     const meta = [h.minDurationMinutes ? `${h.minDurationMinutes}분부터` : '', h.minCost != null ? (h.minCost ? `${h.minCost.toLocaleString()}원부터` : '0원부터') : '']
@@ -145,23 +147,45 @@ export default function PlantScreen() {
   const candidates = useMemo(() => (live ? (server ?? []) : fromMock()), [live, server]);
   const available = candidates.filter((c) => c.available);
   const unavailable = candidates.filter((c) => !c.available);
-  const [pick, setPick] = useState<string | null>(params.pick ?? null);
-  const picked = available.find((c) => c.id === pick) ?? available[0];
+  // 12/14 피드백: 조건에 맞는 취미를 여러 개 골라 한 번에 심을 수 있게 (남은 자리만큼)
+  const room = Math.max(0, maxTrees - trees.length);
+  const [picks, setPicks] = useState<string[]>(params.pick ? [params.pick] : []);
+  const pickedList = available.filter((c) => picks.includes(c.id));
+  const pickedAll = pickedList;
+  const picked = pickedAll.find((c) => c.physical) ?? pickedAll[0];
+  const togglePick = (id: string) =>
+    setPicks((cur) => {
+      if (cur.includes(id)) return cur.filter((x) => x !== id);
+      if (cur.length >= room) {
+        toast({ title: `지금은 ${room}그루까지 더 심을 수 있어요`, icon: 'info' });
+        return cur;
+      }
+      return [...cur, id];
+    });
   const [b05, setB05] = useState<(typeof B05)[number]>('확인했어요');
   const full = trees.length >= maxTrees;
 
   const onPlant = async () => {
-    if (!picked) return;
-    const done = () =>
-      go(`/home/planted?name=${encodeURIComponent(picked.name)}${picked.firstActivity ? `&first=${encodeURIComponent(picked.firstActivity)}` : ''}`);
-    if (!live || !picked.hobbyId) return done();
+    if (!pickedAll.length) return;
+    const first = pickedAll[0];
+    const done = (names: string[]) =>
+      go(
+        `/home/planted?name=${encodeURIComponent(names.join(', '))}${names.length === 1 && first.firstActivity ? `&first=${encodeURIComponent(first.firstActivity)}` : ''}`,
+      );
+    if (!live) return done(pickedAll.map((c) => c.name));
     setBusy(true);
+    const ok: string[] = [];
     try {
-      await plant(picked.hobbyId, picked.recommendationId);
+      for (const c of pickedAll) {
+        if (!c.hobbyId) continue;
+        await plant(c.hobbyId, c.recommendationId);
+        ok.push(c.name);
+      }
       await reload();
-      done();
+      done(ok);
     } catch (e) {
-      toast({ title: '나무를 심지 못했어요', sub: plantErrorMessage(e), icon: 'info' });
+      if (ok.length) await reload().catch(() => undefined);
+      toast({ title: ok.length ? `${ok.join(', ')}만 심었어요` : '나무를 심지 못했어요', sub: plantErrorMessage(e), icon: 'info' });
     } finally {
       setBusy(false);
     }
@@ -172,8 +196,8 @@ export default function PlantScreen() {
       header={<TopBar title="새 나무 심기" />}
       footer={
         <Button
-          label={full ? `${maxTrees}그루를 모두 키우고 있어요` : busy ? '나무 심는 중…' : '고른 취미로 나무 심기'}
-          disabled={!picked || busy || full || (!!picked.physical && b05 !== '확인했어요')}
+          label={full ? `${maxTrees}그루를 모두 키우고 있어요` : busy ? '나무 심는 중…' : pickedAll.length > 1 ? `고른 ${pickedAll.length}그루 심기` : pickedAll.length ? '고른 취미로 나무 심기' : '심을 취미를 골라 주세요'}
+          disabled={!pickedAll.length || busy || full || (!!picked?.physical && b05 !== '확인했어요')}
           onPress={onPlant}
         />
       }
@@ -189,6 +213,11 @@ export default function PlantScreen() {
       <AppText variant="headline18Bold" color="textPrimary">
         {`${state.userName} 님 조건에 맞는 취미`}
       </AppText>
+      {!full ? (
+        <AppText variant="caption12Medium" color="textMuted">
+          {`여러 개 고를 수 있어요 · 최대 ${room}그루`}
+        </AppText>
+      ) : null}
       {live && server === null ? <ActivityIndicator color={COLORS.brandPrimary} /> : null}
       {live && server?.length === 0 ? (
         <AppText variant="callout14Regular" color="textMuted">
@@ -197,7 +226,7 @@ export default function PlantScreen() {
       ) : null}
       <View style={styles.choices}>
         {available.map((c) => (
-          <Choice key={c.id} label={c.line} selected={picked?.id === c.id} onPress={() => setPick(c.id)} />
+          <Choice key={c.id} label={c.line} selected={pickedAll.some((p) => p.id === c.id)} onPress={() => togglePick(c.id)} />
         ))}
       </View>
       {unavailable.map((c) => (

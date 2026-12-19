@@ -14,13 +14,13 @@ import type { CompleteRecordRequest } from '../../api/types';
 import { useToast } from '../../components';
 import { logEvent } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { AppText, HobbyIcon, IconSlot, IconTile, OverlaySheet, Touchable } from '../../components';
 import { Segmented } from '../../components/Segmented';
 import { ACTIVITIES, treeByHobby } from '../../data/hobbies';
 import { swap } from '../../lib/nav';
-import { COLORS, shadow } from '../../theme';
+import { COLORS, shadow, TYPO } from '../../theme';
 
 const DID = ['했어요', '조금 했어요', '못 했어요'] as const;
 const FUN = ['1', '2', '3', '4', '5'] as const;
@@ -37,10 +37,19 @@ export default function RecordSheet() {
   const { reload } = useForest();
   const tree = mock;
   const a = recordId ? { ...mockA, title: p.title ?? '활동' } : mockA;
-  const [did, setDid] = useState<(typeof DID)[number]>(Number(p.requiredLeft) > 0 ? '조금 했어요' : '했어요');
+  // 12/14: 기본값이 ‘조금 했어요’(PARTIAL)로 잡혀 그대로 누르면 완료로 안 잡혔다 → 기본은 ‘했어요’
+  // (필수 할 일을 다 체크해야 이 시트로 온다 — ServerActivityRun)
+  // 12/15 회의: 고른 평가와 상관없이 기록이 완료로 집계돼야 한다
+  //   → 할 일을 모두 체크해야 이 시트로 오므로 ‘오늘 해 봤나요?’는 묻지 않고 항상 완료(COMPLETED)로 보낸다
+  const did = '했어요' as (typeof DID)[number];
   const [fun, setFun] = useState<(typeof FUN)[number]>('4');
   const [level, setLevel] = useState<(typeof LEVEL)[number]>('적당해요');
   const [busy, setBusy] = useState(false);
+  /**
+   * 12/14 피드백: 자유롭게 남기는 한 줄 기록 (API-29 feedback.memo, 최대 1000자 · 비면 memo를 빼고 보냄)
+   * 12/16 AI: 다음 활동 추천이 소감을 반영한다 — ‘재밌었어요’면 같은 종류, ‘지루했어요’면 다른 종류를 먼저 (예시 문구를 보여 주면 더 잘 잡힘)
+   */
+  const [memo, setMemo] = useState('');
 
   /** 12/1 회의: 알림 탭에 활동 완료(기록) 내역을 남긴다 */
   const logDone = (grewTo?: number | null) =>
@@ -57,10 +66,10 @@ export default function RecordSheet() {
       return swap('/home/growth');
     }
     const expectedVersion = Number(p.version) || 0;
-    const feedback = { satisfactionScore: Number(fun), perceivedDifficulty: LEVEL_TO_SERVER[level] };
+    const feedback = { satisfactionScore: Number(fun), perceivedDifficulty: LEVEL_TO_SERVER[level], ...(memo.trim() ? { memo: memo.trim().slice(0, 1000) } : {}) };
     const body: CompleteRecordRequest =
       did === '못 했어요'
-        ? { status: 'NOT_DONE', expectedVersion, notDoneReason: '오늘은 하지 못했어요' }
+        ? { status: 'NOT_DONE', expectedVersion, notDoneReason: memo.trim().slice(0, 300) || '오늘은 하지 못했어요' }
         : { status: did === '했어요' ? 'COMPLETED' : 'PARTIAL', expectedVersion, feedback };
     setBusy(true);
     try {
@@ -73,9 +82,21 @@ export default function RecordSheet() {
         const fresh = await getActivityRecord(recordId);
         res = await completeActivityRecord(recordId, { ...body, expectedVersion: fresh.version });
       }
+      // 한 줄 기록(feedback.memo) 저장 확인 — 보낸 memo가 응답에 없으면 개발 빌드 콘솔에만 경고
+      if (__DEV__ && 'feedback' in body && body.feedback.memo && res.feedback?.memo !== body.feedback.memo) {
+        console.warn('[record] feedback.memo가 응답에 없어요', { sent: body.feedback.memo, received: res.feedback?.memo ?? null, recordId });
+      }
       reload();
       const g = res.growth;
       logDone(g?.stageChanged ? g.currentStageNumber : null);
+      if (g?.stageChanged) {
+        logEvent({
+          type: 'TREE_GROWTH',
+          title: `나무가 ${g.currentStageNumber ?? ''}단계로 자랐어요`,
+          sub: a.title,
+          href: '/home',
+        });
+      }
       if (g?.stageChanged) {
         // 실제로 오른 단계를 성장 화면에 넘긴다 (이전 → 새 단계, 최고 단계 여부)
         const uh = res.userHobbyId ?? p.userHobbyId ?? '';
@@ -117,12 +138,6 @@ export default function RecordSheet() {
       </View>
       <View style={styles.q}>
         <AppText variant="callout14Bold" color="textBody">
-          오늘 해 봤나요?
-        </AppText>
-        <Segmented options={DID} value={did} onChange={setDid} accessibilityLabel="오늘 해 봤나요?" />
-      </View>
-      <View style={styles.q}>
-        <AppText variant="callout14Bold" color="textBody">
           얼마나 즐거웠나요?
         </AppText>
         <Segmented options={FUN} value={fun} onChange={setFun} variant="headline18Bold" accessibilityLabel="얼마나 즐거웠나요?" />
@@ -132,6 +147,21 @@ export default function RecordSheet() {
           난이도는요?
         </AppText>
         <Segmented options={LEVEL} value={level} onChange={setLevel} accessibilityLabel="난이도" />
+      </View>
+      <View style={styles.q}>
+        <AppText variant="callout14Bold" color="textBody">
+          {did === '못 했어요' ? '못 한 이유를 적어 볼까요? (선택)' : '한 줄 기록 (선택)'}
+        </AppText>
+        <TextInput
+          value={memo}
+          onChangeText={(t) => setMemo(t.slice(0, 1000))}
+          multiline
+          maxLength={1000}
+          placeholder={did === '못 했어요' ? '예: 재료가 없어서 다음에 하기로 했어요' : '예: 재밌었어요, 조금 지루했어요, 시간이 오래 걸렸어요'}
+          placeholderTextColor={COLORS.textMuted}
+          accessibilityLabel="한 줄 기록"
+          style={[TYPO.callout14Regular, styles.memo, Platform.OS === 'android' ? styles.memoAndroid : null]}
+        />
       </View>
       {recordId ? null : (
       <View style={styles.preview}>
@@ -163,6 +193,18 @@ const styles = StyleSheet.create({
   sheet: { backgroundColor: COLORS.bgApp, borderTopLeftRadius: 34, borderTopRightRadius: 34 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   q: { gap: 8 },
+  memo: {
+    minHeight: 64,
+    maxHeight: 120,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderDefault,
+    backgroundColor: COLORS.bgSurface,
+    color: COLORS.textPrimary,
+  },
+  memoAndroid: { textAlignVertical: 'top' },
   preview: {
     flexDirection: 'row',
     alignItems: 'center',

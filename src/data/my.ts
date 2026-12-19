@@ -41,12 +41,12 @@ export const PROFILE: ProfileData = {
 };
 
 const PLACE_TAG: Record<string, string> = { 집: '#집에서', '가까운 실내 공간': '#실내에서', 야외: '#야외에서', 상관없어요: '#어디서든' };
-const manWon = (n: number) => (n % 10000 === 0 ? `${n / 10000}만 원` : `${n}원`);
 
 /** M-01 프로필 카드 태그: #집에서 #월 2만 원 #1회 30분 (Q09 선호 장소 + 예산 + 1회 시간) */
 export const profileTags = (p: ProfileData, places: string[]) => [
   PLACE_TAG[places[0] ?? '상관없어요'] ?? '#어디서든',
-  `#월 ${manWon(p.monthBudget)}`,
+  // 12/14 피드백: 금액 표기를 숫자(20,000원)로 통일
+  `#월 ${p.monthBudget.toLocaleString('ko-KR')}원`,
   `#1회 ${p.onceTime}`,
 ];
 

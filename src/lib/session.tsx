@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 import { ApiError, onAuthExpired } from '../api/client';
 import * as API from '../api/endpoints';
+import { resetHomeGuide } from './homeGuide';
 import { clearTokens, getMemberStatus, getRefreshToken, hasSession, saveMemberStatus, saveTokens } from '../api/tokens';
 import type { MemberStatus, Provider, RestoreRequiredResult, SocialLoginResponse } from '../api/types';
 import { ageFromServer } from '../api/mappers';
@@ -154,6 +155,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // 이미 폐기된 세션 등 — 로컬 토큰 삭제는 계속
     }
     await clearTokens();
+    await resetHomeGuide();
     socialSignOut(providerRef.current).catch(() => undefined);
     providerRef.current = null;
     setStatus('signedOut');
@@ -163,6 +165,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const withdraw = useCallback(async () => {
     const res = await API.withdraw(); // 서버가 모든 세션을 폐기한다
     await clearTokens();
+    await resetHomeGuide();
     socialSignOut(providerRef.current).catch(() => undefined);
     providerRef.current = null;
     setStatus('signedOut');

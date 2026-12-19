@@ -35,6 +35,8 @@ export default function NearbyScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
+  /** 12/14 피드백: 입력 중에는 버튼 문구가 바뀌지 않고, 엔터(검색)를 눌러야 반영 */
+  const [submitted, setSubmitted] = useState(regionWord(state.region));
 
   const code = HOBBY_CODE[hobby] ?? 'COOKING';
   const canSearch = signedIn && region.trim().length > 0 && region.trim().length <= 50;
@@ -43,6 +45,7 @@ export default function NearbyScreen() {
     if (!canSearch) return;
     setLoading(true);
     setError(null);
+    setSubmitted(region.trim());
     try {
       const res = await searchLocalBusinesses(region.trim(), code);
       setItems(res.items ?? []);
@@ -103,6 +106,7 @@ export default function NearbyScreen() {
           onSubmitEditing={search}
           accessibilityLabel="지역 이름"
           style={[TYPO.callout14Regular, styles.input]}
+          underlineColorAndroid="transparent"
         />
       </View>
       <View style={styles.chips} accessibilityRole="radiogroup">
@@ -110,7 +114,7 @@ export default function NearbyScreen() {
           <Chip key={h} label={h} selected={hobby === h} onPress={() => setHobby(h)} />
         ))}
       </View>
-      <Button label={loading ? '찾는 중…' : `${region.trim() || '동네'} ${KEYWORD[code]} 찾기`} disabled={!canSearch || loading} onPress={search} />
+      <Button label={loading ? '찾는 중…' : `${submitted || '동네'} ${KEYWORD[code]} 찾기`} disabled={!canSearch || loading} onPress={search} />
 
       {loading ? <ActivityIndicator color={COLORS.brandPrimary} /> : null}
       {error ? (
@@ -163,7 +167,8 @@ const styles = StyleSheet.create({
   content: { gap: 12 },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 14, backgroundColor: COLORS.bgGreenSoft },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, borderRadius: 14, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
-  input: { flex: 1, paddingVertical: 12, color: COLORS.textPrimary },
+  // 안드로이드에서 TYPO lineHeight 때문에 placeholder가 위로 잘리며 흔들려 높이를 고정
+  input: { flex: 1, height: 48, paddingVertical: 0, lineHeight: undefined, textAlignVertical: 'center', includeFontPadding: false, color: COLORS.textPrimary },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   empty: { paddingVertical: 20 },
   card: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 16, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },

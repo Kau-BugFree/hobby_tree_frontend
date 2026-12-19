@@ -166,7 +166,7 @@ export function BudgetSlider({ label, value, min, max, step, onChange }: BudgetS
         step={step}
         onValueChange={onChange}
         minimumTrackTintColor={COLORS.brandPrimary}
-        maximumTrackTintColor={COLORS.bgSunken}
+        maximumTrackTintColor={COLORS.borderStrong}
         thumbTintColor={COLORS.brandPrimary}
         style={styles.slider}
       />

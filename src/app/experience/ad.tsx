@@ -9,7 +9,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText, Button, IconSlot, InfoNote, Screen, Tag, TopBar } from '../../components';
 import { findAd } from '../../data/experience';
-import { formatManWon, formatWon, useAppState, withComma } from '../../lib/appState';
+import { formatWon, useAppState, withComma } from '../../lib/appState';
 import { go } from '../../lib/nav';
 import { COLORS } from '../../theme';
 
@@ -78,12 +78,12 @@ export default function AdDetail() {
       ) : null}
       <View style={styles.budget}>
         <BudgetRow
-          label={`1회 예산 ${formatManWon(perSession)}`}
+          label={`1회 예산 ${formatWon(perSession)}`}
           verdict={over > 0 ? `1회 예산보다 ${formatWon(over)} 커요` : '1회 예산 안이에요'}
           ok={over <= 0}
         />
         <BudgetRow
-          label={`월 예산 ${formatManWon(monthly)}`}
+          label={`월 예산 ${formatWon(monthly)}`}
           verdict={ad.price <= monthly ? '이번 달 예산 안이에요' : '이번 달 예산을 넘어요'}
           ok={ad.price <= monthly}
         />

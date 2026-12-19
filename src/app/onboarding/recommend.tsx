@@ -18,7 +18,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 
 import { ApiError, errorMessage } from '../../api/client';
-import { criteriaLabel, engineStatusOf, hobbyKeyOf, readEngineResult } from '../../api/mappers';
+import { criteriaLabel, engineStatusOf, friendlyReason, hobbyKeyOf, readEngineResult } from '../../api/mappers';
 import type { EngineResult, EngineStatus, RecommendationItem } from '../../api/types';
 import { AppText, Button, HobbyIcon, IconSlot, Screen, Tag, Touchable, useToast } from '../../components';
 import type { HobbyKey } from '../../components/Graphics';
@@ -70,7 +70,7 @@ const fromServer = (r: RecommendationItem, engine: EngineResult | null): PickCar
     hobby: hobbyKeyOf(r.hobbyCode ?? r.name),
     name: r.name,
     tags: [...(r.matchedCriteria ?? []).slice(0, 3).map(criteriaLabel), ...(needsConfirm ? ['확인 필요'] : [])],
-    why: r.reason || (e?.reasons ?? []).slice(0, 2).join(' · '),
+    why: friendlyReason(r.reason || (e?.reasons ?? []).slice(0, 2).join(' · '), r.matchedCriteria),
     firstActivity: first?.title,
     confirm: needsConfirm ? first?.confirmation_required : undefined,
     hobbyId: r.hobbyId,
@@ -124,7 +124,7 @@ function StatusView({ status, engine, freeText }: { status: Exclude<EngineStatus
           </AppText>
           {excluded.map((x) => (
             <AppText key={x.hobby_id ?? x.name} variant="caption12Medium" color="textBody">
-              {`${x.name ?? x.hobby_id} · ${(x.reasons ?? []).join(' · ')}`}
+              {`${x.name ?? x.hobby_id} · ${(x.reasons ?? []).filter((t) => !/\d+\s*\/\s*\d+\s*점/.test(t)).join(' · ')}`}
             </AppText>
           ))}
         </View>

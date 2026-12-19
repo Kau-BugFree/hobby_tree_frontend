@@ -14,16 +14,20 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
-import { getActivity, getActivityRecord, saveActivityProgress, startActivity } from '../../api/endpoints';
+import { cleanActivityText } from '../../api/mappers';
+import { completeActivityRecord, getActivity, getActivityRecord, listActivityRecords, saveActivity, saveActivityProgress, startActivity } from '../../api/endpoints';
 import type { ActivityStep } from '../../api/types';
 import { readTimerMemo, writeTimerMemo } from '../../lib/activityTimer';
 import { logEvent } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
-import { go } from '../../lib/nav';
+import { go, reset } from '../../lib/nav';
 import { COLORS } from '../../theme';
 import { AskCoachButton, DoneButton, StepList, TimerCard, TimerSnapshot, TimerSnapshotReason } from '../activity/ActivityParts';
 import { AppText } from '../AppText';
+import { Button } from '../Button';
 import { InfoNote } from '../Blocks';
+import { ConfirmModal } from '../ConfirmModal';
+import { ExpandableText } from '../activity/ExpandableText';
 import { Screen } from '../Screen';
 import { Tag } from '../Tag';
 import { useToast } from '../Toast';
@@ -43,10 +47,31 @@ interface RunState {
   elapsed: number;
   /** 나가기 전에 멈춰 둔 상태였는지 */
   paused: boolean;
+  activityId: number | null;
 }
 
 const MAX_ELAPSED = 86400;
 const timerKey = (recordId: number | null) => (recordId ? `record:${recordId}` : null);
+
+/** 이 나무에서 진행 중인 기록을 그만둔다: 저장한 활동에 담고 NOT_DONE으로 닫는다 → 닫은 활동 제목 (사용자가 팝업에서 고를 때만) */
+async function parkInProgress(userHobbyId: number): Promise<string[]> {
+  const list = await listActivityRecords(userHobbyId, 'IN_PROGRESS', null, 10);
+  const titles: string[] = [];
+  for (const it of list.items ?? []) {
+    await saveActivity(it.activityId).catch(() => undefined);
+    const body = { status: 'NOT_DONE' as const, notDoneReason: '다른 활동을 하려고 그만뒀어요' };
+    const fresh = await getActivityRecord(it.recordId);
+    try {
+      await completeActivityRecord(it.recordId, { ...body, expectedVersion: fresh.version });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'RECORD409_3') throw e;
+      const again = await getActivityRecord(it.recordId);
+      await completeActivityRecord(it.recordId, { ...body, expectedVersion: again.version });
+    }
+    titles.push(it.title ?? fresh.title ?? '진행 중이던 활동');
+  }
+  return titles;
+}
 
 export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userHobbyId?: number; activityId?: number; recordId?: number }) {
   const toast = useToast();
@@ -54,6 +79,14 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
   const tree = trees.find((t) => t.server?.userHobbyId === userHobbyId);
   const [run, setRun] = useState<RunState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** RECORD409_1: 같은 나무에서 진행 중인 다른 활동 (이어 하기 버튼용) */
+  const [blocking, setBlocking] = useState<{ recordId: number; activityId: number; title?: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  /** 진행 중 활동 안내 팝업 · 나중에 하기 확인 팝업 */
+  const [blockModal, setBlockModal] = useState(false);
+  const [askLater, setAskLater] = useState(false);
+  /** ‘그만두고 이 활동 시작’ 뒤 다시 불러오기 */
+  const [attempt, setAttempt] = useState(0);
   /** 타이머 지금 값 (TimerCard가 매초 채움) */
   const timerNow = useRef<TimerSnapshot>({ seconds: 0, running: true });
   /** 서버에 마지막으로 저장한 경과 시간 — 같으면 다시 보내지 않는다 */
@@ -91,6 +124,7 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
         try {
           if (recordId) rec = await getActivityRecord(recordId);
           else if (userHobbyId && activityId) {
+            // 12/15 회의: 진행 중인 활동이 있으면 새 활동은 시작하지 않고(RECORD409_1) 팝업으로 안내한다
             const started = await startActivity(userHobbyId, activityId);
             rec = started;
             startedNew = !started.reused;
@@ -119,7 +153,7 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
         timerNow.current = { seconds: elapsed, running: !memo?.paused };
         setRun({
           title: rec?.title ?? detail?.title ?? '활동',
-          description: detail?.description,
+          description: cleanActivityText(detail?.description),
           steps,
           done: rec?.completedStepIds ?? [],
           recordId: rec?.recordId ?? null,
@@ -128,10 +162,23 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
           canUpdate: rec?.canUpdate ?? true,
           elapsed,
           paused: memo?.paused ?? false,
+          activityId: id ?? null,
         });
       } catch (e) {
         if (!alive) return;
-        if (e instanceof ApiError && e.code === 'RECORD409_1') setError('이 나무에서 진행 중인 다른 활동이 있어요. 홈에서 그 활동을 이어서 마무리해 주세요.');
+        if (e instanceof ApiError && e.code === 'RECORD409_1') {
+          setError('이 나무에서 진행 중인 다른 활동이 있어요');
+          if (userHobbyId)
+            listActivityRecords(userHobbyId, 'IN_PROGRESS', null, 5)
+              .then((r) => {
+                const cur = r.items?.[0];
+                if (alive && cur) {
+                  setBlocking({ recordId: cur.recordId, activityId: cur.activityId, title: cur.title });
+                  setBlockModal(true);
+                }
+              })
+              .catch(() => undefined);
+        }
         else if (e instanceof ApiError && e.code === 'RECORD409_5') setError('예전 진행 기록을 정리해야 해요. 운영팀에 알려 주세요. (RECORD409_5)');
         else if (e instanceof ApiError && e.code === 'RECORD404_1') setError('활동 기록을 찾을 수 없어요. 삭제된 기록일 수 있어요.');
         else if (e instanceof ApiError && e.code === 'ACTIVITY404_1') setError('지금은 시작할 수 없는 활동이에요.');
@@ -143,7 +190,7 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
     return () => {
       alive = false;
     };
-  }, [userHobbyId, activityId, recordId]);
+  }, [userHobbyId, activityId, recordId, attempt]);
 
   /** API-28 — 버전 충돌(RECORD409_3)이면 최신 기록을 읽어 다시 맞춘다 · 이미 종료(RECORD409_2)면 잠금 */
   const toggle = useCallback(
@@ -219,14 +266,57 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
     [saveElapsed],
   );
 
+  const resumeBlocking = () => {
+    if (!blocking) return;
+    setBlockModal(false);
+    go(`/home/activity/${encodeURIComponent(tree?.hobby ?? '활동')}?userHobbyId=${userHobbyId ?? ''}&recordId=${blocking.recordId}&activityId=${blocking.activityId}`);
+  };
+  /** 진행 중이던 활동을 그만두고(저장한 활동에 담음) 이 활동을 새로 시작 */
+  const giveUpBlocking = async () => {
+    if (!userHobbyId || leaving) return;
+    setLeaving(true);
+    try {
+      const moved = await parkInProgress(userHobbyId);
+      if (moved.length) toast({ title: `‘${moved.join(', ')}’은(는) 그만뒀어요`, sub: 'MY > 저장한 활동에서 다시 시작할 수 있어요', icon: 'bookmark' });
+      setBlocking(null);
+      setError(null);
+      setAttempt((n) => n + 1);
+    } catch (e) {
+      toast({ title: '진행 중인 활동을 정리하지 못했어요', sub: e instanceof ApiError ? `${e.message} (${e.code})` : undefined, icon: 'info' });
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   if (error || !run) {
     return (
-      <Screen header={<TopBar title="지금 하는 활동" />}>
+      <Screen header={<TopBar title="지금 하는 활동" />} contentStyle={styles.fill}>
         <View style={styles.center}>
           {error ? (
-            <AppText variant="callout14Regular" color="textBody" align="center">
-              {error}
-            </AppText>
+            <>
+              <AppText variant="headline18Bold" color="textPrimary" align="center">
+                {error}
+              </AppText>
+              {blocking ? (
+                <>
+                  <AppText variant="callout14Regular" color="textBody" align="center">
+                    {`‘${blocking.title ?? '진행 중인 활동'}’을(를) 먼저 마무리하거나\n그만두면 새 활동을 시작할 수 있어요.`}
+                  </AppText>
+                  <Button label="진행 중인 활동 이어서 하기" onPress={resumeBlocking} style={styles.wide} />
+                  <Button label={leaving ? '정리하는 중…' : '그 활동은 그만두고 이 활동 시작'} variant="ghost" disabled={leaving} onPress={giveUpBlocking} />
+                  <ConfirmModal
+                    visible={blockModal}
+                    icon="info"
+                    title="진행 중인 활동이 있어요"
+                    message={`‘${blocking.title ?? '진행 중인 활동'}’을(를) 먼저 마무리해 주세요.\n한 나무에서는 활동을 하나씩 진행할 수 있어요.`}
+                    confirmLabel="이어서 하기"
+                    cancelLabel="다른 방법 보기"
+                    onConfirm={resumeBlocking}
+                    onCancel={() => setBlockModal(false)}
+                  />
+                </>
+              ) : null}
+            </>
           ) : (
             <ActivityIndicator color={COLORS.brandPrimary} />
           )}
@@ -235,6 +325,41 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
     );
   }
 
+  /**
+   * 12/15 회의: ‘나중에 하기’ — 확인 팝업 → 지금까지 체크한 할 일·타이머를 저장하고 진행 중 상태 그대로 나간다
+   * 다시 들어오면(홈 ‘이어서 하기’·저장한 활동) 체크한 상태부터 이어서 한다 · 그동안 이 나무의 다른 활동은 시작할 수 없다
+   */
+  const onLater = async () => {
+    if (leaving) return;
+    setAskLater(false);
+    setLeaving(true);
+    finishing.current = true;
+    try {
+      const cur = runRef.current ?? run;
+      const key = timerKey(cur.recordId);
+      if (key) await writeTimerMemo(key, { seconds: timerNow.current.seconds, paused: true });
+      if (!cur.localOnly && cur.recordId && cur.canUpdate) {
+        const body = { completedStepIds: cur.done, elapsedSeconds: Math.min(MAX_ELAPSED, timerNow.current.seconds) };
+        try {
+          await saveActivityProgress(cur.recordId, { ...body, expectedVersion: cur.version });
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code !== 'RECORD409_3') throw e;
+          const fresh = await getActivityRecord(cur.recordId);
+          await saveActivityProgress(cur.recordId, { ...body, expectedVersion: fresh.version });
+        }
+      }
+      if (cur.activityId) await saveActivity(cur.activityId).catch(() => undefined);
+      reload();
+      toast({ title: '진행 상황을 저장했어요', sub: '홈이나 MY > 저장한 활동에서 이어서 할 수 있어요', icon: 'bookmark' });
+      reset('/home');
+    } catch (e) {
+      finishing.current = false;
+      toast({ title: '저장하지 못했어요', sub: e instanceof ApiError ? `${e.message} (${e.code})` : undefined, icon: 'info' });
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   const doneFlags = run.steps.map((s) => run.done.includes(s.stepId));
   const requiredLeft = run.steps.filter((s) => s.isRequired !== false && !run.done.includes(s.stepId)).length;
   const onFinish = async () => {
@@ -242,6 +367,11 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
       // 서버 기록이 없으면 완료를 저장할 수 없다 → 기록 완료 화면만
       reload();
       return go('/home/record-done');
+    }
+    // 12/14 피드백: 할 일을 체크하지 않아도 기록할 수 있었다 → 꼭 해야 하는 할 일을 모두 체크해야 기록
+    if (requiredLeft > 0) {
+      toast({ title: `할 일 ${requiredLeft}개를 더 체크해 주세요`, sub: '다 하지 못했다면 ‘나중에 하기’로 지금 상태를 저장해 두고 이어서 할 수 있어요', icon: 'info' });
+      return;
     }
     // 경과 시간을 먼저 저장 → 기록 시트(API-29)에는 바뀐 version을 넘겨야 버전 충돌(RECORD409_3)이 안 난다
     finishing.current = true;
@@ -252,7 +382,15 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
   };
 
   return (
-    <Screen header={<TopBar title="지금 하는 활동" />} footer={<DoneButton label="다 했어요 · 기록하기" onPress={onFinish} />}>
+    <Screen
+      header={<TopBar title="지금 하는 활동" />}
+      footer={
+        <>
+          <DoneButton label="다 했어요 · 기록하기" onPress={onFinish} />
+          <Button label={leaving ? '저장하는 중…' : '나중에 하기'} variant="ghost" disabled={leaving} onPress={() => setAskLater(true)} />
+        </>
+      }
+    >
       <View style={styles.hero}>
         <View style={styles.tags}>
           {tree ? <Tag label={`${tree.name} · ${tree.server?.stageNumber ?? ''}단계`} tone="solid" /> : null}
@@ -260,15 +398,11 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
         <AppText variant="title22Bold" color="brandDeep">
           {run.title}
         </AppText>
-        {run.description ? (
-          <AppText variant="callout14Regular" color="textBody">
-            {run.description}
-          </AppText>
-        ) : null}
+        {run.description ? <ExpandableText text={run.description} /> : null}
       </View>
       {run.localOnly ? <InfoNote text="서버에 연결하지 못해 이 기기에서만 진행돼요. 완료해도 나무 성장에는 반영되지 않아요." /> : null}
       {!run.canUpdate ? <InfoNote text="쉬거나 종료한 나무라 진행을 바꿀 수 없어요." /> : null}
-      <StepList steps={run.steps.map((s) => ({ title: s.title, sub: s.description ?? '' }))} done={doneFlags} onToggle={toggle} />
+      <StepList steps={run.steps.map((s) => ({ title: s.title, sub: s.description && s.description.trim() !== s.title?.trim() ? s.description : '' }))} done={doneFlags} onToggle={toggle} />
       <TimerCard
         startSeconds={run.elapsed}
         startPaused={run.paused}
@@ -277,12 +411,26 @@ export function ServerActivityRun({ userHobbyId, activityId, recordId }: { userH
         label={`하는 중 · 할 일 ${run.steps.length}개 중 ${doneFlags.filter(Boolean).length}개 완료`}
       />
       <AskCoachButton />
+      <ConfirmModal
+        visible={askLater}
+        icon="bookmark"
+        title="나중에 이어서 할까요?"
+        message={`체크한 할 일 ${doneFlags.filter(Boolean).length}개와 진행 시간을 저장해요.\n다시 들어오면 이 상태부터 이어서 할 수 있어요.`}
+        highlight="그동안 이 나무의 다른 활동은 시작할 수 없어요"
+        confirmLabel="저장하고 나가기"
+        cancelLabel="계속 하기"
+        busy={leaving}
+        onConfirm={onLater}
+        onCancel={() => setAskLater(false)}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 60 },
+  fill: { flexGrow: 1 },
+  wide: { alignSelf: 'stretch', marginTop: 8 },
   hero: { gap: 8, padding: 20, borderRadius: 30, backgroundColor: COLORS.bgKhaki },
   tags: { flexDirection: 'row', gap: 6 },
 });

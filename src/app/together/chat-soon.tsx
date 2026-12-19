@@ -7,7 +7,7 @@ import { StyleSheet } from 'react-native';
 
 import { errorMessage } from '../../api/client';
 import { subscribeChatLaunch } from '../../api/endpoints';
-import { AppText, Button, IllustrationSlot, OverlaySheet, TagRow, useToast } from '../../components';
+import { AppText, Button, IconSlot, IconTile, OverlaySheet, TagRow, useToast } from '../../components';
 import { useSession } from '../../lib/session';
 import { CHAT_FEATURES } from '../../data/together';
 import { useAppState } from '../../lib/appState';
@@ -32,7 +32,9 @@ export default function ChatSoonSheet() {
   };
   return (
     <OverlaySheet style={styles.sheet}>
-      <IllustrationSlot name="chat-bubbles" width={120} height={84} />
+      <IconTile size={72} radius={999}>
+        <IconSlot name="message" size={32} color="brandDeep" />
+      </IconTile>
       <AppText variant="title22Bold" color="textPrimary" align="center">
         채팅은 준비 중이에요
       </AppText>

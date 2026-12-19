@@ -10,8 +10,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '../../api/client';
-import { getRoadmap, listStageActivities, listStages } from '../../api/endpoints';
-import { DIFFICULTY_LABEL, hobbyKeyOf, hobbyLabel, PLACE_LABEL } from '../../api/mappers';
+import { getRoadmap, listActivityRecords, listStageActivities, listStages } from '../../api/endpoints';
+import { cleanDescription, DIFFICULTY_LABEL, hobbyKeyOf, hobbyLabel, PLACE_LABEL } from '../../api/mappers';
 import type { ActivitySummary, HobbyStage, StageState } from '../../api/types';
 import { formatWon } from '../../lib/appState';
 import { useForest } from '../../lib/forest';
@@ -34,6 +34,8 @@ export function ServerStage({ hobbyId, userHobbyId, stageId: wantStageId, hobbyN
   const [items, setItems] = useState<ActivitySummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  /** activityId → 완료/진행 중 (API-26 내 기록) */
+  const [status, setStatus] = useState<Record<number, 'done' | 'doing'>>({});
   const cursor = useRef<string | null>(null);
   const hasNext = useRef(false);
   const busy = useRef(false);
@@ -43,6 +45,18 @@ export function ServerStage({ hobbyId, userHobbyId, stageId: wantStageId, hobbyN
     setError(null);
     try {
       const [list, roadmap] = await Promise.all([listStages(hobbyId), userHobbyId ? getRoadmap(userHobbyId).catch(() => null) : Promise.resolve(null)]);
+      if (userHobbyId) {
+        listActivityRecords(userHobbyId, undefined, null, 50)
+          .then((r) => {
+            const out: Record<number, 'done' | 'doing'> = {};
+            for (const it of r.items ?? []) {
+              if (it.status === 'COMPLETED') out[it.activityId] = 'done';
+              else if (it.status === 'IN_PROGRESS' && out[it.activityId] !== 'done') out[it.activityId] = 'doing';
+            }
+            setStatus(out);
+          })
+          .catch(() => undefined);
+      }
       const stages = list.stages ?? [];
       if (list.hobbyName) setName(hobbyLabel(list.hobbyName));
       const currentId = roadmap?.stages?.find((x) => x.state === 'CURRENT')?.stageId;
@@ -120,7 +134,7 @@ export function ServerStage({ hobbyId, userHobbyId, stageId: wantStageId, hobbyN
         hobby,
         treeStage,
         eyebrow: `${name || hobby} · ${stage ? `${stage.stageNumber}단계` : STAGE_NAME[treeStage]}`,
-        summary: [stage?.description, `활동 ${stage?.activityCount ?? items.length}개`, state ? STATE_TEXT[state] : null].filter(Boolean).join(' · '),
+        summary: [cleanDescription(stage?.description), `활동 ${stage?.activityCount ?? items.length}개`, state ? STATE_TEXT[state] : null].filter(Boolean).join(' · '),
         cards: items.map((a) => ({
           id: String(a.activityId),
           title: a.title,
@@ -129,6 +143,7 @@ export function ServerStage({ hobbyId, userHobbyId, stageId: wantStageId, hobbyN
           goal: [a.indoorOutdoor ? PLACE_LABEL[a.indoorOutdoor] : null, a.estimatedCost != null ? (a.estimatedCost ? formatWon(a.estimatedCost) : '0원') : null].filter(Boolean).join(' · '),
           searchText: a.title,
           saved: a.isSaved,
+          status: status[a.activityId],
           onPress: () => go(`/experience/detail?activityId=${a.activityId}${userHobbyId ? `&userHobbyId=${userHobbyId}` : ''}`),
         })),
         hobbyOptions: options.length ? options : [hobby],

@@ -10,7 +10,7 @@ import { ActivityDetailView } from '../../components/activity/ActivityDetailView
 import { ServerActivity } from '../../components/server/ServerActivity';
 import { findCard } from '../../data/catalog';
 import { ADS } from '../../data/experience';
-import { formatManWon, useAppState, withComma } from '../../lib/appState';
+import { formatWon, useAppState, withComma } from '../../lib/appState';
 import { go } from '../../lib/nav';
 import { useSession } from '../../lib/session';
 
@@ -44,7 +44,7 @@ function ActivityDetail() {
         fit: {
           ok: fits,
           text: fits
-            ? `내 1회 조건(${sessionMin}분 · ${formatManWon(budget)}) 안에 맞는 활동이에요`
+            ? `내 1회 조건(${sessionMin}분 · ${formatWon(budget)}) 안에 맞는 활동이에요`
             : `내 1회 시간(${sessionMin}분)보다 길어요 · 나눠서 해도 돼요`,
         },
         materials: [...card.tools, ...card.materials],

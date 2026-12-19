@@ -3,11 +3,11 @@
  * - 반복 "Notice/…" 행 → NoticeRow
  * - 알림 켜고 끄기는 MY ‘알림 받기’ 스위치 (Figma v5)
  * 로그인 상태:
- *   - API-44 알림 목록(최신순 · 안 읽은 수) · 누르면 API-45 읽음 처리 후 대상 화면으로
+ *   - API-44 알림 목록(최신순 · 안 읽은 수 · hasNext면 nextCursor로 더 보기) · 누르면 API-45 읽음 처리 후 대상 화면으로
+ *   - 제목·내용은 서버 문구 그대로 (12/11: ACTIVITY_COMPLETED·TREE_GROWTH 알림 추가, target 없으면 이동 안 함)
+ *   - 12/15 회의: 서버 알림이 안 쌓여 활동 완료·단계 상승이 안 보였다 → 기기에 남긴 완료·성장 기록(eventLog)을 함께 보여 준다
+ *     (서버에도 같은 알림이 3분 안에 있으면 기기 기록은 숨김)
  * 체험 모드: MOCK_DATA(NOTICES)
- * 12/1 회의: 예약 완료·활동 시작·활동 완료 내역도 보이게
- *   - 서버 알림에는 이 종류가 없어서 기기에 쌓은 기록(lib/eventLog)을 서버 알림과 시간순으로 섞어 보여 준다
- *   - 체험 모드는 기기 기록을 맨 위에, 그 아래 MOCK_DATA
  */
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
@@ -19,14 +19,16 @@ import { hobbyKeyOf } from '../../api/mappers';
 import type { AppNotification } from '../../api/types';
 import { AppText, Button, Card, IconSlot, IconTile, Screen, TopBar, Touchable } from '../../components';
 import { NOTICES, NoticeItem } from '../../data/hobbies';
-import { AppEvent, EVENT_ICON, eventTimeLabel, useEventLog } from '../../lib/eventLog';
+import { EVENT_ICON, eventTimeLabel, useEventLog } from '../../lib/eventLog';
 import { useForest } from '../../lib/forest';
 import { go, reset } from '../../lib/nav';
 import { useSession } from '../../lib/session';
 import { COLORS } from '../../theme';
 
 
+/** 알림 타입별 아이콘 — 모르는 타입은 기본 종 아이콘 */
 const ICON_OF: Record<string, string> = {
+  ACTIVITY_COMPLETED: 'check',
   ACTIVITY_REMINDER: 'clock',
   TREE_GROWTH: 'sprout',
   EXPERIENCE_OPEN: 'calendar',
@@ -54,29 +56,15 @@ function NoticeRow({ item, unread, onPress }: { item: NoticeItem; unread?: boole
   );
 }
 
-/** 기기에 쌓은 이벤트 한 줄 (예약 완료·활동 시작·활동 완료) */
-function EventRow({ e }: { e: AppEvent }) {
-  return (
-    <NoticeRow
-      item={{ id: e.id, title: e.title, sub: [e.sub, eventTimeLabel(e.at)].filter(Boolean).join(' · '), icon: EVENT_ICON[e.type] ?? 'bell', href: e.href }}
-    />
-  );
-}
-
-const timeOf = (iso?: string | null) => {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isFinite(t) ? t : 0;
-};
-
 export default function NotificationsScreen() {
   const { signedIn } = useSession();
   const { trees } = useForest();
-  const events = useEventLog();
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [unreadCount, setUnread] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasNext, setHasNext] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const events = useEventLog();
 
   const load = useCallback(
     async (after: string | null = null) => {
@@ -106,8 +94,10 @@ export default function NotificationsScreen() {
     const id = n.target?.id;
     switch (n.target?.type) {
       case 'USER_HOBBY': {
+        // 활동 완료·나무 성장 알림 → 그 나무 화면(로드맵) · id가 없으면 이동하지 않는다
+        if (!id) return null;
         const t = trees.find((x) => x.server?.userHobbyId === id);
-        return id ? `/my/roadmap?hobby=${encodeURIComponent(t?.hobby ?? hobbyKeyOf(t?.name))}&userHobbyId=${id}` : '/home';
+        return `/my/roadmap?hobby=${encodeURIComponent(t?.hobby ?? hobbyKeyOf(t?.name))}&userHobbyId=${id}`;
       }
       case 'EXPERIENCE':
         return id ? `/together/class/${id}` : '/together';
@@ -132,6 +122,21 @@ export default function NotificationsScreen() {
     if (href) go(href);
   };
 
+  // 기기 기록(활동 완료·나무 성장)과 서버 알림을 시간순으로 합친다
+  const serverTimes = (items ?? [])
+    .filter((n) => n.type === 'ACTIVITY_COMPLETED' || n.type === 'TREE_GROWTH')
+    .map((n) => ({ type: n.type, at: n.createdAt ? Date.parse(n.createdAt) : NaN }));
+  const localRows = events.filter(
+    (e) =>
+      (e.type === 'ACTIVITY_DONE' || e.type === 'TREE_GROWTH') &&
+      !serverTimes.some((t) => (t.type === 'TREE_GROWTH') === (e.type === 'TREE_GROWTH') && Math.abs(t.at - e.at) < 3 * 60 * 1000),
+  );
+  type Row = { kind: 'server'; at: number; n: AppNotification } | { kind: 'local'; at: number; e: (typeof events)[number] };
+  const merged: Row[] = [
+    ...(items ?? []).map((n): Row => ({ kind: 'server', at: n.createdAt ? Date.parse(n.createdAt) || 0 : 0, n })),
+    ...localRows.map((e): Row => ({ kind: 'local', at: e.at, e })),
+  ].sort((x, y) => y.at - x.at);
+
   return (
     <Screen header={<TopBar title="알림" />} contentStyle={styles.content}>
       {signedIn ? (
@@ -145,43 +150,30 @@ export default function NotificationsScreen() {
               {error}
             </AppText>
           ) : null}
-          {items?.length === 0 && events.length === 0 ? (
+          {items?.length === 0 && !localRows.length ? (
             <AppText variant="callout14Regular" color="textMuted">
               아직 받은 알림이 없어요
             </AppText>
           ) : null}
-          {/* 서버 알림 + 기기 이벤트를 최신순으로 섞는다 */}
-          {[
-            ...(items ?? []).map((n) => ({ at: timeOf(n.createdAt), key: `n-${n.notificationId}`, n, e: null as AppEvent | null })),
-            ...events.map((e) => ({ at: e.at, key: `e-${e.id}`, n: null as AppNotification | null, e })),
-          ]
-            .sort((x, y) => y.at - x.at)
-            .map(({ key, n, e }) =>
-              n ? (
-                <NoticeRow
-                  key={key}
-                  unread={!n.isRead}
-                  item={{ id: String(n.notificationId), title: n.title, sub: n.body ?? (n.createdAt ?? '').slice(0, 10), icon: ICON_OF[n.type] ?? 'bell' }}
-                  onPress={() => open(n)}
-                />
-              ) : e ? (
-                <EventRow key={key} e={e} />
-              ) : null,
-            )}
-          {hasNext ? <Button label="더 보기" variant="outline" onPress={() => load(cursor)} /> : null}
+          {merged.map((row) =>
+            row.kind === 'server' ? (
+              <NoticeRow
+                key={`s-${row.n.notificationId}`}
+                unread={!row.n.isRead}
+                item={{ id: String(row.n.notificationId), title: row.n.title, sub: row.n.body ?? (row.n.createdAt ?? '').slice(0, 10), icon: ICON_OF[row.n.type] ?? 'bell' }}
+                onPress={() => open(row.n)}
+              />
+            ) : (
+              <NoticeRow
+                key={`l-${row.e.id}`}
+                item={{ id: row.e.id, title: row.e.title, sub: [row.e.sub, eventTimeLabel(row.e.at)].filter(Boolean).join(' · '), icon: EVENT_ICON[row.e.type], href: row.e.href }}
+              />
+            ),
+          )}
+          {hasNext && cursor ? <Button label="더 보기" variant="outline" onPress={() => load(cursor)} /> : null}
         </>
       ) : (
         <>
-          {events.length ? (
-            <>
-              <AppText variant="caption12Bold" color="textMuted">
-                내 활동 내역
-              </AppText>
-              {events.map((e) => (
-                <EventRow key={e.id} e={e} />
-              ))}
-            </>
-          ) : null}
           <AppText variant="caption12Bold" color="textMuted">
             오늘
           </AppText>

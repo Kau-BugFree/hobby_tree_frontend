@@ -28,6 +28,8 @@ export default function LocationConsentSheet() {
   const toast = useToast();
   const [agree, setAgree] = useState({ terms: false, personal: false });
   const [busy, setBusy] = useState(false);
+  /** 12/14 피드백: 위치를 못 찾으면 바로 직접 입력으로 넘기지 않고, 이 화면에서 이유를 보여 주고 고르게 한다 */
+  const [failMsg, setFailMsg] = useState<{ title: string; sub: string } | null>(null);
   const ready = agree.terms && agree.personal && !busy;
 
   /**
@@ -37,9 +39,9 @@ export default function LocationConsentSheet() {
    */
   const onAgreeServer = async () => {
     setBusy(true);
+    setFailMsg(null);
     const fail = (title: string, sub: string) => {
-      swap('/my/region');
-      toast({ title, sub, icon: 'pin' });
+      setFailMsg({ title, sub: sub.replace(/ ?·? ?지역을 직접 입력해 주세요$/, '') || '위치 서비스를 켠 뒤 다시 시도하거나 직접 입력해 주세요' });
     };
     try {
       let consentVersion: string;
@@ -93,6 +95,7 @@ export default function LocationConsentSheet() {
 
   const onAgree = async () => {
     if (signedIn) return onAgreeServer();
+    setFailMsg(null);
     setBusy(true);
     const res = await locateDistrict();
     setBusy(false);
@@ -103,11 +106,9 @@ export default function LocationConsentSheet() {
       return;
     }
     update({ locationConsent: res.reason !== 'denied' });
-    swap('/my/region');
-    toast({
+    setFailMsg({
       title: res.reason === 'denied' ? '위치 권한이 꺼져 있어요' : '현재 위치를 찾지 못했어요',
-      sub: '지역을 직접 입력해 주세요',
-      icon: 'pin',
+      sub: res.reason === 'denied' ? '휴대폰 설정에서 위치 권한을 켜거나 직접 입력해 주세요' : '위치 서비스(GPS)를 켠 뒤 다시 시도하거나 직접 입력해 주세요',
     });
   };
 
@@ -137,7 +138,17 @@ export default function LocationConsentSheet() {
         />
       </View>
       <InfoNote text="동의하지 않아도 지역을 직접 입력할 수 있어요. 동의는 MY > 프로필 관리에서 언제든 철회할 수 있어요. 동의하면 다음에 휴대폰 위치 권한 요청이 떠요." />
-      <Button label={busy ? '현재 위치 찾는 중…' : '동의하고 현재 위치 찾기'} disabled={!ready} onPress={onAgree} />
+      {failMsg ? (
+        <View style={styles.failBox}>
+          <AppText variant="callout14Bold" color="accentDanger">
+            {failMsg.title}
+          </AppText>
+          <AppText variant="caption12Medium" color="textBody">
+            {failMsg.sub}
+          </AppText>
+        </View>
+      ) : null}
+      <Button label={busy ? '현재 위치 찾는 중…' : failMsg ? '다시 시도하기' : '동의하고 현재 위치 찾기'} disabled={!ready} onPress={onAgree} />
       <Button label="직접 입력할게요" variant="ghost" onPress={() => swap('/my/region')} />
     </OverlaySheet>
   );
@@ -148,4 +159,5 @@ const styles = StyleSheet.create({
   center: { alignSelf: 'center' },
   fact: { flexDirection: 'row', gap: 10 },
   factKey: { width: 64 },
+  failBox: { gap: 4, padding: 12, borderRadius: 14, backgroundColor: COLORS.bgSunken },
 });

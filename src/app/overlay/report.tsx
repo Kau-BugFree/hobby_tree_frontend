@@ -7,7 +7,7 @@
  */
 import { useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { ApiError, errorMessage } from '../../api/client';
 import { reportContent } from '../../api/endpoints';
@@ -64,8 +64,11 @@ export default function ReportSheet() {
     swap('/overlay/report-done');
   };
 
+  // 12/14: Android는 OverlaySheet가 키보드 높이를 직접 반영한다 → KeyboardAvoidingView까지 겹치면
+  // 시트가 두 번 밀려 올라가 화면 밖으로 나가고, 키보드를 내려도 돌아오지 않았다. iOS만 감싼다.
+  const Wrap = Platform.OS === 'ios' ? KeyboardSafe : View;
   return (
-    <KeyboardSafe style={styles.flex}>
+    <Wrap style={styles.flex}>
       <OverlaySheet>
         <AppText variant="headline18Bold" color="textPrimary">
           문제 신고하기
@@ -92,7 +95,7 @@ export default function ReportSheet() {
         <Button label={busy ? '신고하는 중…' : '신고하기'} disabled={needDetail || busy} onPress={onSubmit} />
         <Button label="취소" variant="ghost" onPress={back} />
       </OverlaySheet>
-    </KeyboardSafe>
+    </Wrap>
   );
 }
 

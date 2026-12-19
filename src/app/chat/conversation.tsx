@@ -76,19 +76,33 @@ export default function ConversationScreen() {
         : INITIAL_MESSAGES,
   );
   const [draft, setDraft] = useState('');
+  const draftRef = useRef('');
+  draftRef.current = draft;
   // 음성 입력(STT): 받은 글자는 입력창에 넣고 사용자가 확인한 뒤 보낸다 (2,000자 넘으면 자르지 않고 안내)
+  const [typing, setTyping] = useState(false);
   const voice = useVoiceInput(
     useCallback(
-      (text: string) => {
+      (text: string, auto?: boolean) => {
+        if (text.length > MAX_LEN) {
+          setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
+          toast({ title: '말한 내용이 길어요', sub: `${MAX_LEN}자 안으로 줄인 뒤 보내 주세요`, icon: 'info' });
+          return;
+        }
+        // 12/14: 말을 마치고 3초 조용하면(침묵 감지) 입력창 글과 합쳐 바로 보낸다
+        if (auto) {
+          const d = draftRef.current.trim();
+          sendRef.current(d ? `${d} ${text}` : text);
+          return;
+        }
         setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
-        if (text.length > MAX_LEN) toast({ title: '말한 내용이 길어요', sub: `${MAX_LEN}자 안으로 줄인 뒤 보내 주세요`, icon: 'info' });
       },
       [toast],
     ),
     useCallback((msg: string) => toast({ title: '음성으로 입력하지 못했어요', sub: msg, icon: 'info' }), [toast]),
+    // 코치가 답하는 동안은 듣지 않고, 답이 끝나면 연속 대화가 다시 듣기 시작한다
+    !typing,
   );
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  const [typing, setTyping] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(signedIn);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -187,6 +201,10 @@ export default function ConversationScreen() {
     },
     [request, typing],
   );
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  }, [send]);
 
   // 첫 진입
   // - 체험 모드: ?q= 가 있으면 그 질문을, 없으면 Figma 마지막 상태(답을 기다리는 내 질문)에 대한 답을 요청
@@ -326,10 +344,12 @@ export default function ConversationScreen() {
             editable={voice.state === 'idle'}
             placeholder={
               voice.state === 'recording'
-                ? `듣는 중… ${mmss(voice.sec)} / ${mmss(VOICE_MAX_SEC)} · 다시 누르면 끝나요`
+                ? `듣는 중… ${mmss(voice.sec)} / ${mmss(VOICE_MAX_SEC)} · 말을 멈추면 3초 뒤 보내요`
                 : voice.state === 'sending'
                   ? '글자로 바꾸는 중…'
-                  : '메시지 입력'
+                  : voice.handsFree
+                    ? '코치 답을 기다리는 중 · 끝나면 다시 들어요'
+                    : '메시지 입력'
             }
             placeholderTextColor={COLORS.textMuted}
             accessibilityLabel="메시지 입력"
@@ -337,16 +357,16 @@ export default function ConversationScreen() {
           />
           <Touchable
             small
-            accessibilityLabel={voice.state === 'recording' ? '녹음 끝내기' : '음성으로 말하기'}
-            accessibilityState={{ disabled: voice.state === 'sending' || typing }}
-            disabled={voice.state === 'sending' || typing}
+            accessibilityLabel={voice.handsFree ? '음성 연속 대화 끄기' : '음성으로 말하기'}
+            accessibilityState={{ disabled: !voice.handsFree && (voice.state === 'sending' || typing) }}
+            disabled={!voice.handsFree && (voice.state === 'sending' || typing)}
             onPress={() => (signedIn ? voice.toggle() : toast({ title: '로그인하면 음성으로 물어볼 수 있어요', icon: 'mic' }))}
-            style={styles.voice}
+            style={[styles.voice, voice.handsFree && styles.voiceOn]}
           >
-            {voice.state === 'sending' ? (
+            {voice.state === 'sending' && !voice.handsFree ? (
               <ActivityIndicator size="small" color={COLORS.brandDeep} />
             ) : (
-              <IconSlot name={voice.state === 'recording' ? 'pause' : 'mic'} size={18} color="brandDeep" />
+              <IconSlot name={voice.handsFree || voice.state === 'recording' ? 'pause' : 'mic'} size={18} color={voice.handsFree ? 'textOnDark' : 'brandDeep'} />
             )}
           </Touchable>
           <Touchable
@@ -417,6 +437,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   voice: { width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgGreenSoft },
+  voiceOn: { backgroundColor: COLORS.brandPrimary },
   send: { width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bgForest },
   sendOff: { opacity: 0.4 },
 });

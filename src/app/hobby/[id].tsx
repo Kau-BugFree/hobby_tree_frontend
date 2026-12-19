@@ -10,7 +10,8 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { errorMessage } from '../../api/client';
 import { getHobby } from '../../api/endpoints';
-import { DIFFICULTY_LABEL, hobbyKeyOf, PLACE_LABEL } from '../../api/mappers';
+import { rememberHobbyCategory } from '../../lib/hobbyCategory';
+import { cleanDescription, DIFFICULTY_LABEL, hobbyKeyOf, PLACE_LABEL } from '../../api/mappers';
 import type { HobbyDetail } from '../../api/types';
 import { AppText, Button, Card, HobbyIcon, IconSlot, IconTile, InfoNote, Screen, Tag, TopBar } from '../../components';
 import type { HobbyKey } from '../../components/Graphics';
@@ -45,7 +46,9 @@ export default function HobbyDetailScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setData(await getHobby(hobbyId));
+      const h = await getHobby(hobbyId);
+      rememberHobbyCategory(h.hobbyId, h.category?.categoryId);
+      setData(h);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -111,6 +114,10 @@ export default function HobbyDetailScreen() {
   } else {
     const key = hobbyKeyOf(data.name, data.category?.name);
     const materials = data.starterMaterials ?? [];
+    const intro = cleanDescription(data.introduction);
+    const desc = cleanDescription(data.description);
+    // 소개 카드와 같은 문장이면 머리말에서는 한 번만 보여 준다
+    const lead = desc && desc !== intro ? desc : '';
     body = (
       <>
         <View style={styles.hero}>
@@ -125,9 +132,9 @@ export default function HobbyDetailScreen() {
             <AppText variant="title22Bold" color="textPrimary">
               {data.name}
             </AppText>
-            {data.description ? (
+            {lead ? (
               <AppText variant="caption12Medium" color="textMuted">
-                {data.description}
+                {lead}
               </AppText>
             ) : null}
           </View>
@@ -146,13 +153,13 @@ export default function HobbyDetailScreen() {
         </View>
         <InfoNote text="시간·비용은 입문 활동 기준 요약값이에요. 취미 전체의 확정 비용은 아니에요." />
 
-        {data.introduction ? (
+        {intro ? (
           <Card radius={22} gap={8}>
             <AppText variant="body16Bold" color="textPrimary">
               소개
             </AppText>
             <AppText variant="callout14Regular" color="textBody">
-              {data.introduction}
+              {intro}
             </AppText>
           </Card>
         ) : null}

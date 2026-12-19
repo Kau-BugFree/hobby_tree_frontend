@@ -8,13 +8,16 @@
  */
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText, Button, ChatbotFab, IconSlot, TAB_BAR_HEIGHT, TreeStage } from '../../components';
+import { HomeGuide } from '../../components/home/HomeGuide';
+import { openHomeGuide } from '../../lib/homeGuide';
 import { HOBBY_PAGE_WIDTH, HobbyPage } from '../../components/home/HomeParts';
 import { CircleIconButton, PlantTreeButton, TabHeader } from '../../components/TabHeader';
 import { useAppState } from '../../lib/appState';
+import { listNotifications } from '../../api/endpoints';
 import { useForest } from '../../lib/forest';
 import { go } from '../../lib/nav';
 import { COLORS } from '../../theme';
@@ -28,14 +31,24 @@ export default function HomeScreen() {
   const { trees: allTrees, live, loading, error, maxTrees, reload } = useForest();
   // 12/2: 홈 나무 목록에서 커피 나무 제외 (체험·MY 탭과 같은 기준 · 로그인 전후 모두)
   const TREES = allTrees.filter((t) => t.hobby !== '커피');
+  /** 알림 배지 — 홈에 다시 들어올 때마다 API-44 unreadCount로 갱신 (활동 완료 직후 새 알림 반영) */
+  const [unread, setUnread] = useState(0);
   useFocusEffect(
     useCallback(() => {
       reload();
-    }, [reload]),
+      if (live) {
+        listNotifications({ size: 1 })
+          .then((r) => setUnread(r.unreadCount ?? 0))
+          .catch(() => undefined);
+      } else setUnread(0);
+    }, [reload, live]),
   );
 
+  const { width: screenW } = useWindowDimensions();
+  // 나무가 한 그루면 좌우 여백을 맞춰 화면 폭에 꽉 차게, 여러 그루면 다음 카드가 살짝 보이게
+  const pageW = TREES.length <= 1 ? screenW - 48 : Math.min(HOBBY_PAGE_WIDTH, screenW - 64);
   const onScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    setPage(Math.round(e.nativeEvent.contentOffset.x / (HOBBY_PAGE_WIDTH + GAP)));
+    setPage(Math.round(e.nativeEvent.contentOffset.x / (pageW + GAP)));
   };
 
   return (
@@ -49,8 +62,10 @@ export default function HomeScreen() {
           title="나의 취미 숲"
           actions={
             <>
+              {/* 12/15 회의: 안내 카드를 닫은 뒤에도 다시 볼 수 있게 새 나무 왼쪽에 도움말 버튼 */}
+              {TREES.length > 0 ? <CircleIconButton icon="info" label="하비트리 사용법 다시 보기" onPress={openHomeGuide} /> : null}
               <PlantTreeButton />
-              <CircleIconButton icon="bell" label="알림" onPress={() => go('/home/notifications')} />
+              <CircleIconButton icon="bell" label="알림" badge={unread} onPress={() => go('/home/notifications')} />
             </>
           }
         />
@@ -72,23 +87,25 @@ export default function HomeScreen() {
             )}
           </View>
         ) : null}
+        {TREES.length > 0 ? <HomeGuide /> : null}
         <FlatList
           horizontal
           data={TREES}
           keyExtractor={(t) => String(t.server?.userHobbyId ?? t.hobby)}
-          renderItem={({ item }) => <HobbyPage tree={item} />}
+          renderItem={({ item }) => <HobbyPage tree={item} width={pageW} />}
           ItemSeparatorComponent={() => <View style={{ width: GAP }} />}
           contentContainerStyle={styles.carousel}
           showsHorizontalScrollIndicator={false}
-          snapToInterval={HOBBY_PAGE_WIDTH + GAP}
+          snapToInterval={pageW + GAP}
+          scrollEnabled={TREES.length > 1}
           decelerationRate="fast"
           onMomentumScrollEnd={onScrollEnd}
           accessibilityLabel="나무 목록, 옆으로 넘겨 보기"
         />
         <View style={styles.hint}>
-          <IconSlot name="swipe" size={14} color="textMuted" />
+          {TREES.length > 1 ? <IconSlot name="swipe" size={14} color="textMuted" /> : null}
           <AppText variant="micro11Bold" color="textMuted" style={styles.flex}>
-            옆으로 넘겨 다른 나무 보기
+            {TREES.length > 1 ? '옆으로 넘겨 다른 나무 보기' : ''}
           </AppText>
           <View style={styles.dots}>
             {TREES.map((t, i) => (

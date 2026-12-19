@@ -161,12 +161,12 @@ export default function MyScreen() {
   const TREES = ALL_TREES.filter((t) => t.hobby !== '커피');
   const stats: StatItem[] = live
     ? [
-        { value: `${TREES.length}그루`, label: '키우는 나무', tone: 'forest' },
+        { value: `${TREES.length}그루`, label: '키우는 나무', tone: 'khaki' },
         { value: `${Math.max(0, ...TREES.map((t) => t.server?.stageNumber ?? 0))}단계`, label: '가장 큰 나무', tone: 'khaki' },
         { value: `${TREES.reduce((n, t) => n + (t.server?.completed ?? 0), 0)}개`, label: '해 본 활동', tone: 'khaki' },
       ]
     : [
-        { value: `${PROFILE_STATS.trees}그루`, label: '키우는 나무', tone: 'forest' },
+        { value: `${PROFILE_STATS.trees}그루`, label: '키우는 나무', tone: 'khaki' },
         { value: `${PROFILE_STATS.maxStage}단계`, label: '가장 큰 나무', tone: 'khaki' },
         { value: `${PROFILE_STATS.doneActivities}개`, label: '해 본 활동', tone: 'khaki' },
       ];

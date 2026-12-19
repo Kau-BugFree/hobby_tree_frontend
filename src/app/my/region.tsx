@@ -1,7 +1,7 @@
 /**
  * M-08 지역 직접 입력
  * - 검색 입력(TextInput + 지우기) → 결과 카드(RegionRow 목록, FlatList)
- * - 결과를 누르면 시·구 단위로 저장하고 M-03으로 돌아감 (동 단위는 ‘서울 마포구’처럼 구로 바뀜)
+ * - 결과는 시·구 단위만 보여 주고, 누르면 저장 후 M-03으로 돌아감
  * 로그인 상태: API-41 지역 검색(시·군·구, 0.3초 뒤 검색) → 누르면 API-42 활동 지역 설정(MANUAL · regionId)
  * 체험 모드: MOCK_DATA 검색
  */
@@ -33,7 +33,7 @@ function RegionRow({ item, current, onPress }: { item: RegionResult; current: bo
           {item.label}
         </AppText>
         <AppText variant="caption12Medium" color="textMuted">
-          {item.isDistrict ? '구 전체 · 추천 기준으로 저장돼요' : `저장할 땐 ‘${item.saveAs}’로 바뀌어요`}
+          추천 기준 지역으로 저장돼요
         </AppText>
       </View>
       {current ? <IconSlot name="check" size={18} color="brandPrimary" /> : null}
@@ -54,7 +54,7 @@ export default function RegionScreen() {
   const { state, update } = useAppState();
   const toast = useToast();
   const { signedIn } = useSession();
-  const [q, setQ] = useState(signedIn ? '' : '마포');
+  const [q, setQ] = useState('');
   const [server, setServer] = useState<(RegionResult & { regionId: number })[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
 
@@ -82,7 +82,8 @@ export default function RegionScreen() {
     };
   }, [q, signedIn]);
 
-  const results: RegionResult[] = signedIn ? server : searchRegions(q);
+  // 동 단위는 보여 주지 않고 시·구만 남긴다
+  const results: RegionResult[] = signedIn ? server : searchRegions(q).filter((r) => r.isDistrict);
 
   const onPick = async (r: RegionResult) => {
     const regionId = (r as RegionResult & { regionId?: number }).regionId;
@@ -111,7 +112,7 @@ export default function RegionScreen() {
             value={q}
             onChangeText={setQ}
             autoFocus
-            placeholder="예: 마포구, 망원동"
+            placeholder="예: 고양시, 마포구"
             placeholderTextColor={COLORS.textMuted}
             returnKeyType="search"
             accessibilityLabel="지역 검색"
@@ -124,7 +125,7 @@ export default function RegionScreen() {
           ) : null}
         </View>
         <AppText variant="caption12Medium" color="textMuted">
-          시·구·동 이름으로 찾아요. 저장은 시·구 단위로만 해요.
+          시·구 이름으로 찾아요.
         </AppText>
       </View>
       <FlatList

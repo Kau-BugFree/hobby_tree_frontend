@@ -46,15 +46,34 @@ export function PlantTreeButton() {
 }
 
 /** 44×44 원형 아이콘 버튼 (Bell, Search 등) */
-export function CircleIconButton({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) {
+export function CircleIconButton({ icon, label, onPress, badge }: { icon: string; label: string; onPress: () => void; badge?: number }) {
   return (
-    <Touchable accessibilityLabel={label} onPress={onPress} style={styles.circle}>
+    <Touchable accessibilityLabel={badge ? `${label}, 안 읽은 알림 ${badge}개` : label} onPress={onPress} style={styles.circle}>
       <IconSlot name={icon} size={20} color="textBody" />
+      {badge ? (
+        <View style={styles.badge}>
+          <AppText variant="micro11Bold" color="textOnDark">
+            {badge > 99 ? '99+' : String(badge)}
+          </AppText>
+        </View>
+      ) : null}
     </Touchable>
   );
 }
 
 const styles = StyleSheet.create({
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.accentDanger,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

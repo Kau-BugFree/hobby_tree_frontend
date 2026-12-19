@@ -31,6 +31,8 @@ export interface StageCardView {
   searchText: string;
   onPress: () => void;
   saved?: boolean;
+  /** 12/14: 내 기록 상태 — 이미 완료한 활동은 다시 해도 나무가 자라지 않으니 표시 */
+  status?: 'done' | 'doing';
 }
 
 export interface StageListModel {
@@ -64,6 +66,7 @@ function ActivityRow({ card }: { card: StageCardView }) {
             </>
           ) : null}
           {card.saved ? <IconSlot name="bookmark" size={12} color="brandPrimary" /> : null}
+          {card.status === 'done' ? <Tag label="완료" tone="green" /> : card.status === 'doing' ? <Tag label="진행 중" tone="water" /> : null}
         </View>
         <AppText variant="body16Bold" color="textPrimary">
           {card.title}

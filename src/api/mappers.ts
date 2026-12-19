@@ -223,6 +223,62 @@ const CRITERIA_LABEL: Record<string, string> = {
 };
 export const criteriaLabel = (c: MatchedCriteria) => CRITERIA_LABEL[c] ?? c;
 
+/** 추천 엔진 점수 표기("…: 40/40점")가 섞인 사유는 사용자에게 보여 주지 않는다 */
+const SCORE_RE = /\d+\s*\/\s*\d+\s*점/;
+export const friendlyReason = (reason: string | null | undefined, criteria?: MatchedCriteria[] | null): string => {
+  const r = (reason ?? '').trim();
+  if (r && !SCORE_RE.test(r) && !r.includes('→')) return r;
+  const labels = (criteria ?? []).slice(0, 3).map(criteriaLabel);
+  return labels.length ? `${labels.join(' · ')} 조건에 잘 맞아요` : '답해 주신 취향에 잘 맞는 취미예요';
+};
+
+/** 서버 설명에 남은 개발용 표시("[임시 데이터 · …]", 원본 단계 메모)를 걷어 낸다 */
+export const cleanDescription = (text: string | null | undefined): string => {
+  // 12/15 회의: ‘AI팀 요리 활동’처럼 내부 팀 이름이 설명에 섞여 나왔다 → 팀 표기는 지운다
+  const base = (text ?? '').replace(/\[\s*임시\s*데이터[^\]]*\]\s*/g, '').replace(/AI\s*팀\s*/g, '');
+  // ‘원본 요리 0단계 활동.’ · ‘단계명은 시연용 편집명입니다.’ · ‘원본 5·6단계는 … 통합했습니다.’ 같은 개발 메모 문장은 뺀다
+  const DEV = /^원본\s|시연용|편집명|임시\s*데이터|html-demo|통합했습니다/;
+  if (!/원본|시연용|편집명|임시\s*데이터|html-demo|통합했습니다/.test(base)) return base.trim();
+  const sentences = base.match(/[^.。]+[.。]?/g) ?? [];
+  return sentences
+    .map((x) => x.trim())
+    .filter((x) => x && !DEV.test(x))
+    .join(' ')
+    .trim();
+};
+
+/**
+ * 활동 설명(API-25 description)에 섞인 개발 메모 줄과 같은 문장 반복을 걷어 낸다
+ * 예) ‘시간은 원본의 추정치이며 비용·난이도는 미정입니다.’ · ‘원본 콘텐츠는 사람의 검토 대기 상태입니다.’
+ *     ‘완료 확인 / (위와 같은 문장)’ 처럼 제목만 남는 문단
+ */
+const DEV_LINE = /원본|시연용|편집명|검토\s*대기|임시\s*데이터|html-demo|미정입니다/;
+export const cleanActivityText = (text: string | null | undefined): string => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const para of (text ?? '').split(/\n\s*\n/)) {
+    const lines = para
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !DEV_LINE.test(l));
+    const keep = lines.filter((l) => !seen.has(l));
+    if (!keep.length) continue;
+    if (lines.length > 1 && keep.length === 1 && keep[0] === lines[0]) continue;
+    keep.forEach((l) => seen.add(l));
+    out.push(keep.join('\n'));
+  }
+  return out.join('\n\n');
+};
+
+/** 단계 ‘제목 — 설명’에서 둘이 같으면 한 번만 */
+export const stepLine = (title?: string | null, desc?: string | null): string => {
+  const t = (title ?? '').trim();
+  const d = (desc ?? '').trim();
+  const ok = (v: string) => v && v.toLowerCase() !== 'null';
+  if (ok(t) && ok(d)) return t === d ? t : `${t} — ${d}`;
+  return ok(t) ? t : ok(d) ? d : '';
+};
+
 export const DIFFICULTY_LABEL: Record<Difficulty, string> = { BEGINNER: '입문', INTERMEDIATE: '경험 있음', ANY: '상관없음' };
 export const PLACE_LABEL: Record<IndoorOutdoor, string> = { INDOOR: '실내', OUTDOOR: '실외', ANY: '어디서나' };
 

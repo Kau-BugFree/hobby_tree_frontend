@@ -75,9 +75,15 @@ export default function SavedActivitiesScreen() {
         </AppText>
       ) : null}
       {signedIn && items && items.length === 0 && !error ? (
-        <AppText variant="callout14Regular" color="textMuted" align="center" style={styles.empty}>
-          {'아직 저장한 활동이 없어요.\n활동 세부 설명에서 ‘나중에 할래요 · 저장’을 눌러 보세요.'}
-        </AppText>
+        <View style={styles.emptyBox}>
+          <IconSlot name="bookmark" size={36} color="textMuted" />
+          <AppText variant="headline18Bold" color="textPrimary" align="center">
+            아직 저장한 활동이 없어요
+          </AppText>
+          <AppText variant="callout14Regular" color="textMuted" align="center">
+            {'활동 세부 설명에서\n‘나중에 할래요 · 저장’을 눌러 보세요'}
+          </AppText>
+        </View>
       ) : null}
       {(items ?? []).map((a) => {
         const ok = a.isAvailable !== false;
@@ -107,7 +113,8 @@ export default function SavedActivitiesScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
-  content: { gap: 10 },
+  content: { gap: 10, flexGrow: 1 },
+  emptyBox: { flex: 1, minHeight: 360, alignItems: 'center', justifyContent: 'center', gap: 8 },
   empty: { paddingVertical: 24 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 16, backgroundColor: COLORS.bgSurface, borderWidth: 1, borderColor: COLORS.borderDefault },
   unsave: { padding: 8 },
